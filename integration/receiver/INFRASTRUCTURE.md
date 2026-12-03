@@ -94,7 +94,7 @@ Editorial review: passed — commands, implemented boundaries, source coverage a
 
 ## Combined acceptance automation
 
-With receiver 0.1.8 and pytest installed, Go dependencies cached, a reviewed TENWA checkout and the existing verified source export:
+With receiver 0.1.9.dev4 and pytest installed, Go dependencies cached, a reviewed TENWA checkout and the existing verified source export:
 
 ```sh
 python integration/receiver/tools/verify_interoperability.py \
