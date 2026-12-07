@@ -1,0 +1,56 @@
+{
+ "schema": "fabric-qualification/v1",
+ "kind": "profile",
+ "id": "gb300-nvl72-800g",
+ "evidence_class": "vendor-spec and scenario assumptions (see provenance basis)",
+ "scale_up": {
+  "technology": "NVLink 5, 72-GPU NVL72 rack",
+  "domain_size": 72,
+  "bandwidth_gbps_per_accelerator_unidirectional": 7200
+ },
+ "scale_out": {
+  "technology": "ConnectX-8 SuperNIC (InfiniBand or Ethernet), 800 Gb/s per GPU",
+  "bandwidth_gbps_per_accelerator": 800,
+  "oversubscription": 1.0,
+  "topology": "rail-optimized, non-blocking (assumed)",
+  "max_accelerators_per_fabric": 18432
+ },
+ "storage": {
+  "checkpoint_bandwidth_gbps_per_accelerator": null,
+  "note": "not stated by the sources; must be supplied before any checkpoint-sensitive capacity claim"
+ },
+ "failure_domains": [
+  "accelerator",
+  "scale-up domain (server or rack)",
+  "scale-out leaf/rail",
+  "site (a multi-site inventory is never one fabric)"
+ ],
+ "provenance": {
+  "scale_up.domain_size": {
+   "source": "https://www.nvidia.com/en-us/data-center/gb300-nvl72/: 72 Blackwell Ultra GPUs in one NVLink domain",
+   "as_of": "2026-12-07",
+   "basis": "retrieval date"
+  },
+  "scale_up.bandwidth_gbps_per_accelerator_unidirectional": {
+   "source": "https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/components: fifth-generation NVLink up to 1,800 GB/s per GPU (bidirectional) = 7,200 Gbit/s per direction",
+   "as_of": "2026-12-07",
+   "basis": "retrieval date"
+  },
+  "scale_out.bandwidth_gbps_per_accelerator": {
+   "source": "https://www.nvidia.com/en-us/data-center/gb300-nvl72/: ConnectX-8 SuperNIC, 800 Gb/s network connectivity per GPU",
+   "as_of": "2026-12-07",
+   "basis": "retrieval date"
+  },
+  "scale_out.oversubscription": {
+   "source": "scenario assumption: non-blocking (1:1) spine; not a vendor limit or a measured deployment",
+   "as_of": "2026-12-07",
+   "basis": "design assumption, set per deployment"
+  },
+  "scale_out.max_accelerators_per_fabric": {
+   "source": "scenario assumption: 256 NVL72 racks on one scale-out fabric; not a vendor limit or a measured deployment",
+   "as_of": "2026-12-07",
+   "basis": "design assumption, set per deployment"
+  }
+ },
+ "note": "Per-accelerator bandwidth is unidirectional line rate. Vendor figures are vendor claims; limits marked 'design assumption' are scenario inputs."
+}

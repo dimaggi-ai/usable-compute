@@ -1,0 +1,52 @@
+{
+ "schema": "fabric-qualification/v1",
+ "kind": "profile",
+ "id": "hgx-h100-8gpu-400g-roce",
+ "evidence_class": "vendor-spec and scenario assumptions (see provenance basis)",
+ "scale_up": {
+  "technology": "NVLink 4 (8-GPU HGX server)",
+  "domain_size": 8,
+  "bandwidth_gbps_per_accelerator_unidirectional": 3600
+ },
+ "scale_out": {
+  "technology": "RoCE, 400 Gb/s per GPU",
+  "bandwidth_gbps_per_accelerator": 400,
+  "oversubscription": 7.0,
+  "topology": "3,072-GPU full-bisection pods, 1:7 between pods",
+  "max_accelerators_per_fabric": 24576
+ },
+ "storage": {
+  "checkpoint_bandwidth_gbps_per_accelerator": null,
+  "note": "not stated by the sources; must be supplied before any checkpoint-sensitive capacity claim"
+ },
+ "failure_domains": [
+  "accelerator",
+  "scale-up domain (server or rack)",
+  "scale-out leaf/rail",
+  "site (a multi-site inventory is never one fabric)"
+ ],
+ "provenance": {
+  "scale_up.domain_size": {
+   "source": "Grattafiori et al. (Meta), The Llama 3 Herd of Models, arXiv:2407.21783: 8 GPUs per server joined by NVLink",
+   "as_of": "2024-07-31"
+  },
+  "scale_up.bandwidth_gbps_per_accelerator_unidirectional": {
+   "source": "https://www.nvidia.com/en-us/data-center/h100/: NVLink 900 GB/s bidirectional per GPU (SXM) = 3,600 Gbit/s per direction",
+   "as_of": "2026-12-07",
+   "basis": "retrieval date"
+  },
+  "scale_out.bandwidth_gbps_per_accelerator": {
+   "source": "Grattafiori et al. (Meta), The Llama 3 Herd of Models, arXiv:2407.21783: 400 Gbps RoCE per GPU",
+   "as_of": "2024-07-31"
+  },
+  "scale_out.oversubscription": {
+   "source": "Grattafiori et al. (Meta), The Llama 3 Herd of Models, arXiv:2407.21783: 1:7 oversubscription between pods",
+   "as_of": "2024-07-31"
+  },
+  "scale_out.max_accelerators_per_fabric": {
+   "source": "Grattafiori et al. (Meta), The Llama 3 Herd of Models, arXiv:2407.21783: 24K-GPU RoCE cluster",
+   "as_of": "2024-07-31"
+  }
+ },
+ "note": "Per-accelerator bandwidth is unidirectional line rate. Vendor figures are vendor claims; limits marked 'design assumption' are scenario inputs."
+}

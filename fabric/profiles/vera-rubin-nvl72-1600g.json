@@ -1,0 +1,56 @@
+{
+ "schema": "fabric-qualification/v1",
+ "kind": "profile",
+ "id": "vera-rubin-nvl72-1600g",
+ "evidence_class": "vendor-spec and scenario assumptions (see provenance basis)",
+ "scale_up": {
+  "technology": "NVLink 6, 72-GPU NVL72 rack",
+  "domain_size": 72,
+  "bandwidth_gbps_per_accelerator_unidirectional": 14400
+ },
+ "scale_out": {
+  "technology": "ConnectX-9 SuperNIC, 1.6 Tb/s per GPU",
+  "bandwidth_gbps_per_accelerator": 1600,
+  "oversubscription": 1.0,
+  "topology": "rail-optimized, non-blocking (assumed)",
+  "max_accelerators_per_fabric": 18432
+ },
+ "storage": {
+  "checkpoint_bandwidth_gbps_per_accelerator": null,
+  "note": "not stated by the sources; must be supplied before any checkpoint-sensitive capacity claim"
+ },
+ "failure_domains": [
+  "accelerator",
+  "scale-up domain (server or rack)",
+  "scale-out leaf/rail",
+  "site (a multi-site inventory is never one fabric)"
+ ],
+ "provenance": {
+  "scale_up.domain_size": {
+   "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/: 72 Rubin GPUs in one NVLink 6 domain",
+   "as_of": "2026-12-07",
+   "basis": "retrieval date"
+  },
+  "scale_up.bandwidth_gbps_per_accelerator_unidirectional": {
+   "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/: NVLink 6, 3.6 TB/s per GPU (bidirectional) = 14,400 Gbit/s per direction",
+   "as_of": "2026-12-07",
+   "basis": "retrieval date"
+  },
+  "scale_out.bandwidth_gbps_per_accelerator": {
+   "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/: ConnectX-9 SuperNICs, 1.6 Tb/s per GPU",
+   "as_of": "2026-12-07",
+   "basis": "retrieval date"
+  },
+  "scale_out.oversubscription": {
+   "source": "scenario assumption: non-blocking (1:1) spine; not a vendor limit or a measured deployment",
+   "as_of": "2026-12-07",
+   "basis": "design assumption, set per deployment"
+  },
+  "scale_out.max_accelerators_per_fabric": {
+   "source": "scenario assumption: 256 NVL72 racks on one scale-out fabric; not a vendor limit or a measured deployment",
+   "as_of": "2026-12-07",
+   "basis": "design assumption, set per deployment"
+  }
+ },
+ "note": "Per-accelerator bandwidth is unidirectional line rate. Vendor figures are vendor claims; limits marked 'design assumption' are scenario inputs."
+}

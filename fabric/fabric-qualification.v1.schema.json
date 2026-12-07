@@ -1,0 +1,208 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "fabric-qualification/v1",
+ "title": "fabric-qualification/v1: capacity means coherent clusters, not raw accelerators",
+ "description": "Documentation schema. fabric/validate_fabric.py is the normative check: it adds date, finiteness, integer and cross-field rules that this JSON Schema only partly expresses.",
+ "oneOf": [
+  {
+   "$ref": "#/$defs/profile"
+  },
+  {
+   "$ref": "#/$defs/claim"
+  }
+ ],
+ "$defs": {
+  "dated": {
+   "type": "object",
+   "required": [
+    "source",
+    "as_of"
+   ],
+   "properties": {
+    "source": {
+     "type": "string",
+     "minLength": 1
+    },
+    "as_of": {
+     "type": "string",
+     "format": "date"
+    },
+    "basis": {
+     "type": "string"
+    }
+   }
+  },
+  "profile": {
+   "type": "object",
+   "required": [
+    "schema",
+    "kind",
+    "id",
+    "scale_up",
+    "scale_out",
+    "storage",
+    "failure_domains",
+    "provenance"
+   ],
+   "properties": {
+    "schema": {
+     "const": "fabric-qualification/v1"
+    },
+    "kind": {
+     "const": "profile"
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "evidence_class": {
+     "type": "string"
+    },
+    "scale_up": {
+     "type": "object",
+     "required": [
+      "domain_size",
+      "bandwidth_gbps_per_accelerator_unidirectional"
+     ],
+     "properties": {
+      "technology": {
+       "type": "string"
+      },
+      "domain_size": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "bandwidth_gbps_per_accelerator_unidirectional": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      }
+     }
+    },
+    "scale_out": {
+     "type": "object",
+     "required": [
+      "bandwidth_gbps_per_accelerator",
+      "oversubscription",
+      "max_accelerators_per_fabric"
+     ],
+     "properties": {
+      "technology": {
+       "type": "string"
+      },
+      "bandwidth_gbps_per_accelerator": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "oversubscription": {
+       "type": "number",
+       "minimum": 1
+      },
+      "topology": {
+       "type": "string"
+      },
+      "max_accelerators_per_fabric": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    },
+    "storage": {
+     "type": "object",
+     "required": [
+      "checkpoint_bandwidth_gbps_per_accelerator"
+     ],
+     "properties": {
+      "checkpoint_bandwidth_gbps_per_accelerator": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "note": {
+       "type": "string"
+      }
+     }
+    },
+    "failure_domains": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string"
+     }
+    },
+    "provenance": {
+     "type": "object",
+     "required": [
+      "scale_up.domain_size",
+      "scale_up.bandwidth_gbps_per_accelerator_unidirectional",
+      "scale_out.bandwidth_gbps_per_accelerator",
+      "scale_out.oversubscription",
+      "scale_out.max_accelerators_per_fabric"
+     ],
+     "additionalProperties": {
+      "$ref": "#/$defs/dated"
+     }
+    }
+   }
+  },
+  "claim": {
+   "type": "object",
+   "required": [
+    "schema",
+    "kind",
+    "accelerators",
+    "useful_capacity",
+    "fabric"
+   ],
+   "properties": {
+    "schema": {
+     "const": "fabric-qualification/v1"
+    },
+    "kind": {
+     "const": "claim"
+    },
+    "accelerators": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "useful_capacity": {
+     "type": "object",
+     "required": [
+      "value",
+      "unit"
+     ],
+     "properties": {
+      "value": {
+       "type": "number",
+       "minimum": 0
+      },
+      "unit": {
+       "type": "string"
+      }
+     }
+    },
+    "fabric": {
+     "oneOf": [
+      {
+       "type": "string",
+       "minLength": 1
+      },
+      {
+       "$ref": "#/$defs/profile"
+      }
+     ]
+    },
+    "sites": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "single_fabric": {
+     "type": "boolean"
+    },
+    "evidence_class": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

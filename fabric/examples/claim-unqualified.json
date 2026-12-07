@@ -1,0 +1,4 @@
+{"schema": "fabric-qualification/v1", "kind": "claim", "accelerators": 155410,
+ "useful_capacity": {"value": 76088736, "unit": "usable GPU-hours (fleet-wide trace preset)"},
+ "sites": 1, "evidence_class": "scenario",
+ "note": "Negative example: no fabric. The validator must reject it."}

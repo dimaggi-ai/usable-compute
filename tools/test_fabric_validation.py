@@ -1,0 +1,96 @@
+"""Tests for fabric/validate_fabric.py (tracker #143). Run: python -m unittest discover -s tools -p 'test_*.py'"""
+import copy
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "fabric"))
+import validate_fabric as vf  # noqa: E402
+
+PROFILES = sorted((ROOT / "fabric" / "profiles").glob("*.json"))
+
+
+def profile(name="gb300-nvl72-800g"):
+    return json.loads((ROOT / "fabric" / "profiles" / f"{name}.json").read_text())
+
+
+def claim(**kw):
+    doc = json.loads((ROOT / "fabric" / "examples" / "claim-qualified.json").read_text())
+    doc.update(kw)
+    return doc
+
+
+class Profiles(unittest.TestCase):
+    def test_shipped_profiles_validate(self):
+        self.assertEqual(len(PROFILES), 3)
+        for p in PROFILES:
+            with self.subTest(p=p.name):
+                self.assertEqual(vf.validate_profile(json.loads(p.read_text())), [])
+
+    def test_required_field_mutations_are_rejected(self):
+        base = profile()
+        for path in base["provenance"]:
+            section, field = path.split(".")
+            for mut in ("drop", "nan", "neg", "bool", "nosource", "nodate"):
+                doc = copy.deepcopy(base)
+                if mut == "drop": del doc[section][field]
+                elif mut == "nan": doc[section][field] = float("nan")
+                elif mut == "neg": doc[section][field] = -8
+                elif mut == "bool": doc[section][field] = True
+                elif mut == "nosource": doc["provenance"][path]["source"] = ""
+                else: doc["provenance"][path]["as_of"] = "soon"
+                with self.subTest(path=path, mut=mut):
+                    self.assertTrue(vf.validate_profile(doc))
+
+    def test_null_storage_needs_a_note_and_failure_domains_are_required(self):
+        doc = profile(); doc["storage"].pop("note")
+        self.assertTrue(vf.validate_profile(doc))
+        doc = profile(); doc["failure_domains"] = []
+        self.assertTrue(vf.validate_profile(doc))
+
+
+class Claims(unittest.TestCase):
+    def setUp(self):
+        self.profiles = vf.load_profiles(ROOT / "fabric" / "profiles")
+
+    def test_qualified_claim_passes(self):
+        self.assertEqual(vf.validate_claim(claim(), self.profiles), [])
+
+    def test_claim_without_fabric_is_rejected(self):
+        doc = json.loads((ROOT / "fabric" / "examples" / "claim-unqualified.json").read_text())
+        errs = vf.validate_claim(doc, self.profiles)
+        self.assertTrue(any("without a fabric" in e for e in errs))
+
+    def test_fleet_larger_than_one_fabric_is_rejected_then_split_recovers(self):
+        self.assertTrue(vf.validate_claim(claim(accelerators=18433), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(accelerators=18432), self.profiles), [])
+
+    def test_multi_site_claim_cannot_be_one_fabric(self):
+        self.assertTrue(vf.validate_claim(claim(sites=3), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(sites=3, single_fabric=False), self.profiles), [])
+
+    def test_unknown_profile_and_bad_inline_profile_are_rejected(self):
+        self.assertTrue(vf.validate_claim(claim(fabric="no-such-fabric"), self.profiles))
+        bad = profile(); bad["scale_out"]["oversubscription"] = 0.5
+        self.assertTrue(vf.validate_claim(claim(fabric=bad), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(fabric=profile()), self.profiles), [])
+
+    def test_non_finite_capacity_is_rejected(self):
+        self.assertTrue(vf.validate_claim(claim(useful_capacity={"value": float("nan"), "unit": "GPU-h"}), self.profiles))
+
+    def test_cli_exit_codes(self):
+        ex = ROOT / "fabric" / "examples"
+        ok = subprocess.run([sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), str(ex / "claim-qualified.json"), *map(str, PROFILES)],
+                            capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout)
+        bad = subprocess.run([sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), str(ex / "claim-unqualified.json")],
+                             capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 1)
+        self.assertFalse(json.loads(bad.stdout)["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()
