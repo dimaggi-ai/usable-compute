@@ -1,0 +1,30 @@
+name: Coherent-Cluster Kit CI
+on:
+  pull_request:
+    paths:
+      - "coherent-cluster-kit/**"
+      - ".github/workflows/coherent-cluster-kit-ci.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "coherent-cluster-kit/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.12"
+      - name: Run measurement-kit tests
+        run: cd coherent-cluster-kit/measurement-kit && python3 -m unittest -v test_measurement_kit.py
+      - name: Run decision-fabric-bridge tests
+        run: cd coherent-cluster-kit/decision-fabric-bridge && python3 -m unittest -v test_bridge.py
+      - name: Run open-source benchmark tests
+        run: cd coherent-cluster-kit/calibration && python3 -m unittest -v test_opensource_benchmarks.py
+      - name: Run MCP server and dashboard tests
+        run: cd coherent-cluster-kit/cluster-qual-app && python3 -m unittest -v test_cluster_qual.py
