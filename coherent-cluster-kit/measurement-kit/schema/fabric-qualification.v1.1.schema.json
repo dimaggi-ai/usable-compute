@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dimaggi.ai/schemas/fabric-qualification/v1.1",
+  "title": "DIMAGGI Fabric Qualification Claim (v1.1)",
+  "description": "Machine-checkable coherent-cluster qualification contract. Counts capacity only inside a dated, verified scale-up, scale-out, and checkpoint-storage fabric. Never aggregates multi-site inventory as one fabric.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "claim_id",
+    "evidence_class",
+    "as_of_date",
+    "cluster_identity",
+    "scale_up",
+    "scale_out",
+    "checkpoint_storage",
+    "capacity_summary",
+    "not_measured",
+    "verdict"
+  ],
+  "properties": {
+    "schema_version": { "const": "fabric-qualification/v1.1" },
+    "claim_id": { "type": "string", "minLength": 4 },
+    "evidence_class": { "enum": ["simulated", "measured"] },
+    "measurement_level": {
+      "enum": ["none", "level1_single_leaf", "level2_multi_leaf"]
+    },
+    "as_of_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "cluster_identity": {
+      "type": "object",
+      "required": ["cluster_name", "site_id", "single_coherent_fabric", "accelerator_model", "raw_accelerators", "node_count"],
+      "properties": {
+        "cluster_name": { "type": "string", "minLength": 1 },
+        "site_id": { "type": "string", "minLength": 1 },
+        "single_coherent_fabric": { "type": "boolean" },
+        "accelerator_model": { "type": "string", "minLength": 1 },
+        "raw_accelerators": { "type": "integer", "minimum": 1 },
+        "node_count": { "type": "integer", "minimum": 1 },
+        "node_inventory": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "scale_up": {
+      "type": "object",
+      "required": ["interconnect", "domain_size_accelerators", "nominal_bw_gbps_per_accel", "rail_affinity_verified"],
+      "properties": {
+        "interconnect": { "enum": ["nvlink_nvswitch", "tpu_ici_ocs", "ualink", "pcie_only", "none"] },
+        "domain_size_accelerators": { "type": "integer", "minimum": 1 },
+        "nominal_bw_gbps_per_accel": { "type": "number", "minimum": 0 },
+        "measured_allreduce_busbw_gbps": { "type": ["number", "null"], "minimum": 0 },
+        "rail_affinity_verified": { "type": "boolean" }
+      }
+    },
+    "scale_out": {
+      "type": "object",
+      "required": ["fabric_type", "bw_gbps_per_accel", "oversubscription_ratio", "topology", "congestion_control", "failure_domains"],
+      "properties": {
+        "fabric_type": { "enum": ["infiniband", "roce_v2", "ultra_ethernet", "ocs_direct", "ethernet_tcp_only", "none"] },
+        "bw_gbps_per_accel": { "type": "number", "minimum": 0 },
+        "oversubscription_ratio": { "type": "number", "minimum": 1.0 },
+        "topology": { "type": "string", "minLength": 1 },
+        "congestion_control": { "type": "string", "minLength": 1 },
+        "failure_domains": { "type": "integer", "minimum": 1 },
+        "measured_bisection_busbw_gbps": { "type": ["number", "null"], "minimum": 0 },
+        "rdma_congestion_ratio": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "checkpoint_storage": {
+      "type": "object",
+      "required": ["storage_tier", "nominal_bw_gbps_per_accel", "shared_with_collectives"],
+      "properties": {
+        "storage_tier": { "type": "string", "minLength": 1 },
+        "nominal_bw_gbps_per_accel": { "type": "number", "minimum": 0 },
+        "measured_ckpt_under_contention_gbps_per_accel": { "type": ["number", "null"], "minimum": 0 },
+        "shared_with_collectives": { "type": "boolean" }
+      }
+    },
+    "thermal_and_stragglers": {
+      "type": "object",
+      "properties": {
+        "sustained_burn_minutes": { "type": "number", "minimum": 0 },
+        "throttle_events": { "type": "integer", "minimum": 0 },
+        "step_time_p99_p50_ratio": { "type": ["number", "null"], "minimum": 1.0 }
+      }
+    },
+    "capacity_summary": {
+      "type": "object",
+      "required": ["raw_accelerators", "effective_goodput_factor", "useful_accelerators", "currency", "raw_price_per_accel_hour", "cost_per_useful_accel_hour"],
+      "properties": {
+        "raw_accelerators": { "type": "integer", "minimum": 1 },
+        "effective_goodput_factor": { "type": "number", "minimum": 0, "maximum": 1.0 },
+        "useful_accelerators": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+        "raw_price_per_accel_hour": { "type": "number", "minimum": 0 },
+        "cost_per_useful_accel_hour": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "tool_versions": { "type": "object" },
+        "raw_log_sha256": { "type": "object" }
+      }
+    },
+    "not_measured": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "verdict": {
+      "type": "object",
+      "required": ["status", "reasons"],
+      "properties": {
+        "status": { "enum": ["QUALIFIED", "DEGRADED", "REFUSED"] },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

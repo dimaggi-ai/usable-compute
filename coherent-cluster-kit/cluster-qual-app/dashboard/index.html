@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DIMAGGI AI — Coherent-Cluster Qualification Dashboard</title>
+<style>
+  :root { --bg:#0b1220; --card:#121c2f; --border:#23324d; --text:#e6edf7; --muted:#93a4bf; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --accent:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:18px 28px; border-bottom:1px solid var(--border); background:#0d1628; }
+  .brand { display:flex; align-items:center; gap:12px; font-weight:700; letter-spacing:.04em; }
+  .brand svg { width:28px; height:28px; }
+  .badge { font-size:12px; padding:3px 9px; border-radius:999px; font-weight:600; }
+  .QUALIFIED { background:#14532d; color:#86efac; }
+  .DEGRADED { background:#78350f; color:#fde68a; }
+  .REFUSED { background:#7f1d1d; color:#fca5a5; }
+  main { max-width:1180px; margin:0 auto; padding:24px; }
+  .controls { display:flex; gap:12px; align-items:center; margin-bottom:18px; }
+  select { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-bottom:28px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .card h3 { margin:0 0 8px 0; font-size:15px; }
+  .metric { font-size:24px; font-weight:700; color:var(--accent); margin:6px 0; }
+  .sub { font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:24px; }
+  th, td { padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; font-size:13px; }
+  th { color:var(--muted); font-weight:600; background:#0f192d; }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:20px; border-top:1px solid var(--border); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256.00 256.00">
+  <g transform="translate(28.00 28.00)">
+  <line x1="100.00" y1="100.00" x2="100.00" y2="32.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="148.08" y2="51.92" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="168.00" y2="100.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="148.08" y2="148.08" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="100.00" y2="168.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="51.92" y2="148.08" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="32.00" y2="100.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="51.92" y2="51.92" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <path d="M 100.00 20.75 L 111.25 32.00 L 100.00 43.25 L 88.75 32.00 Z" fill="#76b0be"/>
+  <rect x="140.48" y="44.32" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 168.00 88.75 L 179.25 100.00 L 168.00 111.25 L 156.75 100.00 Z" fill="#76b0be"/>
+  <rect x="140.48" y="140.48" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 100.00 156.75 L 111.25 168.00 L 100.00 179.25 L 88.75 168.00 Z" fill="#76b0be"/>
+  <rect x="44.32" y="140.48" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 32.00 88.75 L 43.25 100.00 L 32.00 111.25 L 20.75 100.00 Z" fill="#76b0be"/>
+  <rect x="44.32" y="44.32" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 100.00 83.00 L 117.00 100.00 L 100.00 117.00 L 83.00 100.00 Z" fill="#FFFFFF"/>
+</g>
+</svg><span>DIMAGGI AI — COHERENT-CLUSTER QUALIFICATION</span></div>
+  <div class="sub">Schema: fabric-qualification/v1.1 &middot; Dry-Run Fixtures &amp; Calibrated Anchors</div>
+</header>
+<main id="main-content">
+  <div class="controls">
+    <label for="currency">Display Currency (FX as of 2026-12-08):</label>
+    <select id="currency"><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="AED">AED</option></select>
+  </div>
+  <h2>Cluster Qualification Cards (Raw vs. Useful Accelerator-Hours)</h2>
+  <div id="cards" class="grid"></div>
+  <h2>Published Model Calibration Residuals (Pre-Registered &le; 15% Band)</h2>
+  <table>
+    <thead><tr><th>Anchor</th><th>Model</th><th>Metric</th><th>Measured</th><th>Predicted</th><th>Residual</th><th>Rel. Error</th><th>Status</th></tr></thead>
+    <tbody id="cal-body"></tbody>
+  </table>
+</main>
+<footer>DIMAGGI AI &middot; Coherent Clusters Standard (2026-12-07) &middot; Simulated/dry-run fixtures are not production guarantees.</footer>
+<script>
+const DATA = {"clusters": [{"schema_version": "fabric-qualification/v1.1", "claim_id": "fq-coherent-ib-h100-pass-2026-12-08", "evidence_class": "measured", "measurement_level": "level2_multi_leaf", "as_of_date": "2026-12-08", "cluster_identity": {"cluster_name": "synthetic-neocloud-ib-4node", "site_id": "eu-west-dc1-hall-a", "single_coherent_fabric": true, "accelerator_model": "H100-SXM5-80GB", "raw_accelerators": 32, "node_count": 4, "node_inventory": ["gpu-node-01", "gpu-node-02", "gpu-node-03", "gpu-node-04"]}, "scale_up": {"interconnect": "nvlink_nvswitch", "domain_size_accelerators": 8, "nominal_bw_gbps_per_accel": 450.0, "measured_allreduce_busbw_gbps": 398.4, "rail_affinity_verified": true}, "scale_out": {"fabric_type": "infiniband", "bw_gbps_per_accel": 400.0, "oversubscription_ratio": 1.0, "topology": "rail-optimized-fat-tree-2tier", "congestion_control": "ib_adaptive_routing_ecn", "failure_domains": 4, "measured_bisection_busbw_gbps": 356.2, "rdma_congestion_ratio": 0.012}, "checkpoint_storage": {"storage_tier": "dedicated-lustre-nvme", "nominal_bw_gbps_per_accel": 6.0, "measured_ckpt_under_contention_gbps_per_accel": 5.4, "shared_with_collectives": false}, "thermal_and_stragglers": {"sustained_burn_minutes": 45, "throttle_events": 0, "step_time_p99_p50_ratio": 1.04}, "capacity_summary": {"raw_accelerators": 32, "effective_goodput_factor": 0.89, "useful_accelerators": 28.48, "currency": "USD", "raw_price_per_accel_hour": 3.19, "cost_per_useful_accel_hour": 3.5843}, "provenance": {"tool_versions": {"collector": "dimaggi-measurement-kit/1.1.0-dry-run", "nccl_tests": "2.13.11-fixture", "perftest": "24.04-fixture", "dcgm": "3.3.8-fixture", "fio": "3.37-fixture"}, "raw_log_sha256": {"01_topology_rail_affinity.log": "e510c90ab49e92701471f20088d61cf647754b7c7a9d03c0508fb2bfc5c9fe63", "02_scale_up_nccl.log": "c1227dedf40e89a8cee6b6f7c3167c69a8f750c31077c50ea0dc0741756284f8", "03_scale_out_congestion.log": "532d1e1f4769a15074900d9a3d031acacad5e6815352173fd2a973770356f81a", "04_thermal_stragglers.log": "1b84d1bdbc25b80d2c9f9e676e176be83b993001a28c364bc6f079ef4d178ac8", "05_checkpoint_contention.log": "8a10a793ad71bde88a99039873feb3f66bf8ecc27b4bfcb07fd1d6efa96a45b3"}}, "not_measured": ["long-horizon 30-day hardware MTTF", "multi-hall optical failover"], "verdict": {"status": "QUALIFIED", "reasons": ["all coherent-cluster fabric, rail, congestion, thermal, and checkpoint gates passed"], "warnings": []}}, {"schema_version": "fabric-qualification/v1.1", "claim_id": "fq-pcie-rail-misaligned-2026-12-08", "evidence_class": "measured", "measurement_level": "level1_single_leaf", "as_of_date": "2026-12-08", "cluster_identity": {"cluster_name": "synthetic-miswired-2node", "site_id": "us-west-dc1-rack-04", "single_coherent_fabric": true, "accelerator_model": "H100-SXM5-80GB", "raw_accelerators": 16, "node_count": 2, "node_inventory": ["node-a", "node-b"]}, "scale_up": {"interconnect": "nvlink_nvswitch", "domain_size_accelerators": 8, "nominal_bw_gbps_per_accel": 450.0, "measured_allreduce_busbw_gbps": 395.0, "rail_affinity_verified": false}, "scale_out": {"fabric_type": "infiniband", "bw_gbps_per_accel": 400.0, "oversubscription_ratio": 1.0, "topology": "single-leaf-2node", "congestion_control": "ib_standard", "failure_domains": 2, "measured_bisection_busbw_gbps": 188.0, "rdma_congestion_ratio": 0.02}, "checkpoint_storage": {"storage_tier": "local-nvme-raid", "nominal_bw_gbps_per_accel": 5.0, "measured_ckpt_under_contention_gbps_per_accel": 4.2, "shared_with_collectives": false}, "thermal_and_stragglers": {"sustained_burn_minutes": 30, "throttle_events": 0, "step_time_p99_p50_ratio": 1.06}, "capacity_summary": {"raw_accelerators": 16, "effective_goodput_factor": 0.56, "useful_accelerators": 8.96, "currency": "USD", "raw_price_per_accel_hour": 4.59, "cost_per_useful_accel_hour": 8.1964}, "provenance": {"tool_versions": {"collector": "dimaggi-measurement-kit/1.1.0-dry-run", "nccl_tests": "2.13.11-fixture", "perftest": "24.04-fixture", "dcgm": "3.3.8-fixture", "fio": "3.37-fixture"}, "raw_log_sha256": {"01_topology_rail_affinity.log": "2432fa7ca287df9baae3e394044ceb1888a36e699191fc1608abb249912bddf5", "02_scale_up_nccl.log": "b5b02b13313038cea24a4f8786d41ba52486c3534711fb3b31c46e48c9ee4547", "03_scale_out_congestion.log": "769077ae32511ce8829b89ef9f5b45d04f8c9e9e149a9ff5820779e11b23b527", "04_thermal_stragglers.log": "af343bb52d64a74e1d450b92d848af24dc6bfed026dead7650aff7d207702a2b", "05_checkpoint_contention.log": "1e6f5e841f2129bb653bee838b098dc7b93d17c4e0fa2c6febbbfd05c1cd3a9b"}}, "not_measured": ["multi-leaf spine oversubscription", "30-day hardware MTTF"], "verdict": {"status": "DEGRADED", "reasons": ["PCIe-to-NIC rail affinity failed verification (expected ~2x silent slowdown)"], "warnings": ["level1_single_leaf measurement: scale-out spine oversubscription and multi-leaf congestion NOT validated"]}}, {"schema_version": "fabric-qualification/v1.1", "claim_id": "fq-roce-congestion-collapse-2026-12-08", "evidence_class": "measured", "measurement_level": "level2_multi_leaf", "as_of_date": "2026-12-08", "cluster_identity": {"cluster_name": "synthetic-roce-oversubscribed-4node", "site_id": "us-east-dc2-hall-b", "single_coherent_fabric": true, "accelerator_model": "H100-SXM5-80GB", "raw_accelerators": 32, "node_count": 4, "node_inventory": ["roce-01", "roce-02", "roce-03", "roce-04"]}, "scale_up": {"interconnect": "nvlink_nvswitch", "domain_size_accelerators": 8, "nominal_bw_gbps_per_accel": 450.0, "measured_allreduce_busbw_gbps": 391.0, "rail_affinity_verified": true}, "scale_out": {"fabric_type": "roce_v2", "bw_gbps_per_accel": 400.0, "oversubscription_ratio": 2.0, "topology": "leaf-spine-2to1", "congestion_control": "dcqcn_pfc_misconfigured", "failure_domains": 2, "measured_bisection_busbw_gbps": 142.5, "rdma_congestion_ratio": 0.34}, "checkpoint_storage": {"storage_tier": "shared-roce-ceph", "nominal_bw_gbps_per_accel": 4.0, "measured_ckpt_under_contention_gbps_per_accel": 1.1, "shared_with_collectives": true}, "thermal_and_stragglers": {"sustained_burn_minutes": 45, "throttle_events": 3, "step_time_p99_p50_ratio": 1.38}, "capacity_summary": {"raw_accelerators": 32, "effective_goodput_factor": 0.44, "useful_accelerators": 14.08, "currency": "USD", "raw_price_per_accel_hour": 2.85, "cost_per_useful_accel_hour": 6.4773}, "provenance": {"tool_versions": {"collector": "dimaggi-measurement-kit/1.1.0-dry-run", "nccl_tests": "2.13.11-fixture", "perftest": "24.04-fixture", "dcgm": "3.3.8-fixture", "fio": "3.37-fixture"}, "raw_log_sha256": {"01_topology_rail_affinity.log": "e510c90ab49e92701471f20088d61cf647754b7c7a9d03c0508fb2bfc5c9fe63", "02_scale_up_nccl.log": "32df1c31b528e2a3cd76e1463233719307ef6452f53c5a1d29ca414a90bd2ed6", "03_scale_out_congestion.log": "1f20a4feb353341e70761eb2ee0a3a1401b514f8cdb467fb47a750e0ba17952f", "04_thermal_stragglers.log": "5c4ab9a9f77b3807f2c98369c83e2d1cd14e40cd1a44bf5571719b0e4ea23b82", "05_checkpoint_contention.log": "3080835e0813ff64a2ac322c52a210533f9f72c26337083b0c6d5267262f60ac"}}, "not_measured": ["long-horizon 30-day hardware MTTF"], "verdict": {"status": "DEGRADED", "reasons": ["severe scale-out RDMA congestion/pause ratio (34.0% > 10% threshold)", "checkpoint-under-contention bandwidth (1.10 GB/s/accel) fell below 50% of nominal (4.00 GB/s/accel)", "straggler skew p99/p50=1.38 exceeds 1.15 limit", "sustained burn observed 3 thermal/power throttle events"], "warnings": []}}, {"schema_version": "fabric-qualification/v1.1", "claim_id": "fq-unqualified-multi-site-2026-12-08", "evidence_class": "simulated", "measurement_level": "none", "as_of_date": "2026-12-08", "cluster_identity": {"cluster_name": "synthetic-regional-pool", "site_id": "multi-site-us-east-plus-west", "single_coherent_fabric": false, "accelerator_model": "H100-PCIe-80GB", "raw_accelerators": 64, "node_count": 8, "node_inventory": []}, "scale_up": {"interconnect": "pcie_only", "domain_size_accelerators": 8, "nominal_bw_gbps_per_accel": 64.0, "measured_allreduce_busbw_gbps": null, "rail_affinity_verified": false}, "scale_out": {"fabric_type": "ethernet_tcp_only", "bw_gbps_per_accel": 25.0, "oversubscription_ratio": 4.0, "topology": "wan-tcp-routed", "congestion_control": "tcp_cubic", "failure_domains": 2, "measured_bisection_busbw_gbps": null, "rdma_congestion_ratio": null}, "checkpoint_storage": {"storage_tier": "object-store-s3", "nominal_bw_gbps_per_accel": 0.5, "measured_ckpt_under_contention_gbps_per_accel": null, "shared_with_collectives": true}, "thermal_and_stragglers": {"sustained_burn_minutes": 0, "throttle_events": 0, "step_time_p99_p50_ratio": null}, "capacity_summary": {"raw_accelerators": 64, "effective_goodput_factor": 0.15, "useful_accelerators": 9.6, "currency": "USD", "raw_price_per_accel_hour": 2.1, "cost_per_useful_accel_hour": 14.0}, "provenance": {"tool_versions": {"collector": "dimaggi-measurement-kit/1.1.0-dry-run", "nccl_tests": "2.13.11-fixture", "perftest": "24.04-fixture", "dcgm": "3.3.8-fixture", "fio": "3.37-fixture"}, "raw_log_sha256": {}}, "not_measured": ["all live benchmarks (simulated refusal fixture)"], "verdict": {"status": "REFUSED", "reasons": ["single_coherent_fabric is false/missing: regional or multi-site inventory is not one interconnected fabric", "non-qualifying scale_up interconnect for multi-accelerator node: 'pcie_only'", "multi-node cluster (8 nodes) has no qualifying scale-out fabric: 'ethernet_tcp_only'", "scale_out.bw_gbps_per_accel must be >= 100.0 (got 25.0)"], "warnings": []}}], "calibration": {"schema_version": "dimaggi-calibration-report/v1", "evidence_class": "calibrated_against_published_measured_anchors", "pre_registered_max_relative_error": 0.15, "all_within_band": false, "results": [{"id": "llama3-16k-ettr", "model_target": "reliability-economics@16ff30c8", "metric": "ettr", "source_url": "https://arxiv.org/abs/2407.21783", "measured": 0.9, "predicted": 0.7753, "signed_residual": -0.1247, "relative_error": 0.1386, "within_pre_registered_band": true, "model_diagnostics": {"ettr": 0.7753}}, {"id": "llama3-16k-mfu", "model_target": "network-vs-more-gpus@59b1d716", "metric": "mfu", "source_url": "https://arxiv.org/abs/2407.21783", "measured": 0.405, "predicted": 0.5029, "signed_residual": 0.0979, "relative_error": 0.2417, "within_pre_registered_band": false, "model_diagnostics": {"productive_fraction": 52170910650.5978, "blocked_comm": 9618141326.1511, "blocked_bubble": 6113778591.8669}}, {"id": "llama3-8k-mfu", "model_target": "network-vs-more-gpus@59b1d716", "metric": "mfu", "source_url": "https://arxiv.org/abs/2407.21783", "measured": 0.42, "predicted": 0.5326, "signed_residual": 0.1126, "relative_error": 0.2681, "within_pre_registered_band": false, "model_diagnostics": {"productive_fraction": 28884397926.351, "blocked_comm": 4921837980.3117, "blocked_bubble": 1692445190.9971}}]}, "fx": {"USD": 1.0, "EUR": 0.92, "GBP": 0.79, "AED": 3.6725}};
+function render() {
+  const cur = document.getElementById('currency').value;
+  const fx = DATA.fx[cur] || 1.0;
+  const cards = document.getElementById('cards');
+  cards.innerHTML = '';
+  for (const c of DATA.clusters) {
+    const cs = c.capacity_summary;
+    const rawP = (cs.raw_price_per_accel_hour * fx).toFixed(2);
+    const useP = cs.cost_per_useful_accel_hour ? (cs.cost_per_useful_accel_hour * fx).toFixed(2) : 'REFUSED';
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>${c.cluster_identity.cluster_name}</h3>
+        <span class="badge ${c.verdict.status}">${c.verdict.status}</span>
+      </div>
+      <div class="sub">${c.cluster_identity.raw_accelerators} &times; ${c.cluster_identity.accelerator_model} (${c.scale_out.fabric_type})</div>
+      <div class="metric">${cur} ${useP} <span class="sub">/ useful GPU-hr</span></div>
+      <div class="sub">Raw sticker: ${cur} ${rawP}/hr &middot; Goodput: ${(cs.effective_goodput_factor*100).toFixed(0)}% &middot; Useful GPUs: ${cs.useful_accelerators}</div>
+      <div class="sub" style="margin-top:8px">${c.verdict.reasons.join(' · ')}</div>
+    `;
+    cards.appendChild(div);
+  }
+  const tb = document.getElementById('cal-body');
+  tb.innerHTML = '';
+  for (const r of (DATA.calibration.results || [])) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.id}</td><td>${r.model_target}</td><td>${r.metric}</td><td>${r.measured.toFixed(4)}</td><td>${r.predicted.toFixed(4)}</td><td>${r.signed_residual >= 0 ? '+' : ''}${r.signed_residual.toFixed(4)}</td><td>${(r.relative_error*100).toFixed(2)}%</td><td><span class="badge ${r.within_pre_registered_band ? 'QUALIFIED' : 'REFUSED'}">${r.within_pre_registered_band ? 'PASS' : 'FAIL'}</span></td>`;
+    tb.appendChild(tr);
+  }
+}
+document.getElementById('currency').addEventListener('change', render);
+render();
+</script>
+</body>
+</html>

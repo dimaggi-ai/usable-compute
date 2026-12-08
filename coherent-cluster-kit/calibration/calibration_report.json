@@ -1,0 +1,54 @@
+{
+  "schema_version": "dimaggi-calibration-report/v1",
+  "evidence_class": "calibrated_against_published_measured_anchors",
+  "pre_registered_max_relative_error": 0.15,
+  "all_within_band": false,
+  "results": [
+    {
+      "id": "llama3-16k-ettr",
+      "model_target": "reliability-economics@16ff30c8",
+      "metric": "ettr",
+      "source_url": "https://arxiv.org/abs/2407.21783",
+      "measured": 0.9,
+      "predicted": 0.7753,
+      "signed_residual": -0.1247,
+      "relative_error": 0.1386,
+      "within_pre_registered_band": true,
+      "model_diagnostics": {
+        "ettr": 0.7753
+      }
+    },
+    {
+      "id": "llama3-16k-mfu",
+      "model_target": "network-vs-more-gpus@59b1d716",
+      "metric": "mfu",
+      "source_url": "https://arxiv.org/abs/2407.21783",
+      "measured": 0.405,
+      "predicted": 0.5029,
+      "signed_residual": 0.0979,
+      "relative_error": 0.2417,
+      "within_pre_registered_band": false,
+      "model_diagnostics": {
+        "productive_fraction": 52170910650.5978,
+        "blocked_comm": 9618141326.1511,
+        "blocked_bubble": 6113778591.8669
+      }
+    },
+    {
+      "id": "llama3-8k-mfu",
+      "model_target": "network-vs-more-gpus@59b1d716",
+      "metric": "mfu",
+      "source_url": "https://arxiv.org/abs/2407.21783",
+      "measured": 0.42,
+      "predicted": 0.5326,
+      "signed_residual": 0.1126,
+      "relative_error": 0.2681,
+      "within_pre_registered_band": false,
+      "model_diagnostics": {
+        "productive_fraction": 28884397926.351,
+        "blocked_comm": 4921837980.3117,
+        "blocked_bubble": 1692445190.9971
+      }
+    }
+  ]
+}

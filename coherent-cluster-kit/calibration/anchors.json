@@ -1,0 +1,44 @@
+{
+  "schema_version": "dimaggi-calibration-anchors/v1",
+  "pre_registered_date": "2026-12-08",
+  "pre_registered_max_relative_error": 0.15,
+  "policy": "Pre-registered prior to fitting; no retroactive parameter tuning to hide residuals.",
+  "anchors": [
+    {
+      "id": "llama3-16k-ettr",
+      "source_url": "https://arxiv.org/abs/2407.21783",
+      "citation": "Meta AI, The Llama 3 Herd of Models (2024-07): 16,384 H100 GPUs (2,048 nodes), 54-day snapshot, 466 interruptions, >90% effective training time (ETTR).",
+      "model_target": "reliability-economics@16ff30c8",
+      "metric": "ettr",
+      "measured_value": 0.90,
+      "measured_unit": "fraction",
+      "scenario": {
+        "nodes": 2048,
+        "horizon_h": 1296.0,
+        "single_rate_per_node_h": 0.0001755,
+        "spare_nodes": 32,
+        "policy": "auto-spares"
+      }
+    },
+    {
+      "id": "llama3-16k-mfu",
+      "source_url": "https://arxiv.org/abs/2407.21783",
+      "citation": "Meta AI, The Llama 3 Herd of Models (2024-07): 405B training on 16,384 H100 GPUs, 38%–43% MFU (midpoint 0.405).",
+      "model_target": "network-vs-more-gpus@59b1d716",
+      "metric": "mfu",
+      "measured_value": 0.405,
+      "measured_unit": "fraction",
+      "scenario_yaml": "configs/scenarios/llama3_405b_16k.yaml"
+    },
+    {
+      "id": "llama3-8k-mfu",
+      "source_url": "https://arxiv.org/abs/2407.21783",
+      "citation": "Meta AI, The Llama 3 Herd of Models (2024-07): 405B training on 8,192 H100 GPUs (~41%–43% MFU, anchor 0.42).",
+      "model_target": "network-vs-more-gpus@59b1d716",
+      "metric": "mfu",
+      "measured_value": 0.42,
+      "measured_unit": "fraction",
+      "scenario_yaml": "configs/scenarios/llama3_405b_8k.yaml"
+    }
+  ]
+}
