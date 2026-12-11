@@ -96,6 +96,15 @@ def validate_profile(doc):
                 errors.append("storage: a null checkpoint bandwidth needs a note saying why")
         else:
             errors += _num_errors("storage.checkpoint_bandwidth_gbps_per_accelerator", bw)
+            path = "storage.checkpoint_bandwidth_gbps_per_accelerator"
+            entry = prov.get(path)
+            if not isinstance(entry, dict):
+                errors.append(f"provenance[{path}]: missing (a stated checkpoint bandwidth needs a dated source)")
+            else:
+                if not isinstance(entry.get("source"), str) or not entry["source"].strip():
+                    errors.append(f"provenance[{path}].source: must be non-empty")
+                if not _date_ok(entry.get("as_of")):
+                    errors.append(f"provenance[{path}].as_of: must be an ISO date")
     if not isinstance(doc.get("failure_domains"), list) or not doc["failure_domains"]:
         errors.append("failure_domains: must be a non-empty list")
     return errors

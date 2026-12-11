@@ -51,6 +51,21 @@ class Profiles(unittest.TestCase):
         doc = profile(); doc["failure_domains"] = []
         self.assertTrue(vf.validate_profile(doc))
 
+    def test_stated_checkpoint_bandwidth_needs_dated_provenance(self):
+        path = "storage.checkpoint_bandwidth_gbps_per_accelerator"
+        base = profile("hgx-h100-8gpu-400g-roce")
+        self.assertEqual(vf.validate_profile(base), [])
+        self.assertAlmostEqual(base["storage"]["checkpoint_bandwidth_gbps_per_accelerator"],
+                               2e12 * 8 / 1e9 / 16384, places=3)
+        for mut in ("drop", "nosource", "nodate", "nan"):
+            doc = copy.deepcopy(base)
+            if mut == "drop": del doc["provenance"][path]
+            elif mut == "nosource": doc["provenance"][path]["source"] = " "
+            elif mut == "nodate": doc["provenance"][path]["as_of"] = "2024"
+            else: doc["storage"]["checkpoint_bandwidth_gbps_per_accelerator"] = float("nan")
+            with self.subTest(mut=mut):
+                self.assertTrue(vf.validate_profile(doc))
+
 
 class Claims(unittest.TestCase):
     def setUp(self):

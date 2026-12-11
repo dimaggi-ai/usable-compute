@@ -32,7 +32,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'
   - oversubscription (≥ 1);
   - `max_accelerators_per_fabric`.
 
-  Values must be finite, positive and of the right type. Storage checkpoint bandwidth must be present: either a number, or `null` with a note saying why. Failure domains must be listed.
+  Values must be finite, positive and of the right type. Storage checkpoint bandwidth must be present: either a number with its own dated provenance entry (`storage.checkpoint_bandwidth_gbps_per_accelerator`), or `null` with a note saying why. Today only `hgx-h100-8gpu-400g-roce` states one: 0.977 Gbit/s per GPU, derived from the 2 TB/s sustained storage throughput that the Llama 3 paper reports for its 16K-GPU cluster (§3.3.1). The NVL72-class profiles stay `null` until a source is found. Failure domains must be listed.
 - **Claims.** A capacity figure must name its fabric, either a profile id or an inline profile. It is rejected when:
   - it has no fabric;
   - its accelerator count exceeds one fabric's limit;
