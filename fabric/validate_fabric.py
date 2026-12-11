@@ -110,6 +110,50 @@ def validate_profile(doc):
     return errors
 
 
+# What a useful-capacity number measures. "unit" stays free text for people; "measure" is what is checked.
+MEASURES = ("useful_accelerator_hours", "useful_accelerator_equivalents", "tokens_per_minute")
+# Evidence classes a claim may carry. Production qualification is not something this validator can grant.
+EVIDENCE_CLASSES = ("ASSUMPTION", "scenario", "SIMULATED", "EMULATED-MEASURED", "MEASURED")
+NEEDS_RECEIPT = ("EMULATED-MEASURED", "MEASURED")
+RECEIPT_FIELDS = ("source", "as_of", "cluster_id", "run_id")
+
+
+def _check_measure(cap, value, acc):
+    """Bind the number to a known measure and bound it by the accelerators claimed."""
+    measure = cap.get("measure")
+    if measure not in MEASURES:
+        return [f"useful_capacity.measure: must be one of {MEASURES}"]
+    if value is None or isinstance(acc, bool) or not isinstance(acc, int) or acc < 1:
+        return []
+    if measure == "useful_accelerator_equivalents" and value > acc:
+        return [f"useful_capacity: {value:g} useful accelerator-equivalents exceeds the {acc} accelerators claimed"]
+    if measure == "useful_accelerator_hours":
+        h = cap.get("horizon_hours")
+        if isinstance(h, bool) or not isinstance(h, (int, float)) or not math.isfinite(h) or h <= 0:
+            return ["useful_capacity.horizon_hours: must be a finite number > 0 for useful_accelerator_hours"]
+        if value > acc * h:
+            return [f"useful_capacity: {value:g} useful accelerator-hours exceeds {acc} accelerators x {h:g} h"]
+    return []
+
+
+def _check_evidence(doc):
+    """A caller cannot raise a claim's evidence class by naming it: measured classes need a receipt."""
+    ev = doc.get("evidence_class", "SIMULATED")
+    if not isinstance(ev, str) or ev not in EVIDENCE_CLASSES:
+        return [f"evidence_class: {ev!r} is not one of {EVIDENCE_CLASSES}; production qualification "
+                "cannot be granted by a schema validator"]
+    if ev in NEEDS_RECEIPT:
+        r = doc.get("measurement_receipt")
+        if not isinstance(r, dict):
+            return [f"evidence_class {ev}: needs a measurement_receipt with {RECEIPT_FIELDS}"]
+        missing = [f for f in RECEIPT_FIELDS if not isinstance(r.get(f), str) or not r[f].strip()]
+        if missing:
+            return [f"measurement_receipt: missing {missing}"]
+        if not _date_ok(r.get("as_of")):
+            return ["measurement_receipt.as_of: must be an ISO date"]
+    return []
+
+
 def validate_claim(doc, profiles):
     if not isinstance(doc, dict) or doc.get("schema") != SCHEMA or doc.get("kind") != "claim":
         return [f"not a {SCHEMA} claim"]
@@ -124,6 +168,9 @@ def validate_claim(doc, profiles):
         v = cap.get("value")
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
             errors.append("useful_capacity.value: must be a finite number >= 0")
+            v = None
+        errors += _check_measure(cap, v, acc)
+    errors += _check_evidence(doc)
     fabric = doc.get("fabric")
     if fabric is None:
         return errors + ["fabric: missing; a capacity claim without a fabric counts accelerators, not a coherent cluster"]

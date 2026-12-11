@@ -1,3 +1,4 @@
 {"schema": "fabric-qualification/v1", "kind": "claim", "accelerators": 4096,
- "useful_capacity": {"value": 2111570, "unit": "usable GPU-hours per 720 h (scheduler-vs-more-gpus typical-composite preset)"},
+ "useful_capacity": {"value": 2111570, "unit": "usable GPU-hours per 720 h (scheduler-vs-more-gpus typical-composite preset)",
+                     "measure": "useful_accelerator_hours", "horizon_hours": 720},
  "fabric": "gb300-nvl72-800g", "sites": 1, "evidence_class": "scenario"}

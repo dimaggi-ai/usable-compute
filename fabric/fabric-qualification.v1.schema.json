@@ -169,7 +169,8 @@
      "type": "object",
      "required": [
       "value",
-      "unit"
+      "unit",
+      "measure"
      ],
      "properties": {
       "value": {
@@ -178,6 +179,17 @@
       },
       "unit": {
        "type": "string"
+      },
+      "measure": {
+       "enum": [
+        "useful_accelerator_hours",
+        "useful_accelerator_equivalents",
+        "tokens_per_minute"
+       ]
+      },
+      "horizon_hours": {
+       "type": "number",
+       "exclusiveMinimum": 0
       }
      }
     },
@@ -200,7 +212,40 @@
      "type": "boolean"
     },
     "evidence_class": {
-     "type": "string"
+     "enum": [
+      "ASSUMPTION",
+      "scenario",
+      "SIMULATED",
+      "EMULATED-MEASURED",
+      "MEASURED"
+     ]
+    },
+    "measurement_receipt": {
+     "type": "object",
+     "required": [
+      "source",
+      "as_of",
+      "cluster_id",
+      "run_id"
+     ],
+     "properties": {
+      "source": {
+       "type": "string",
+       "minLength": 1
+      },
+      "as_of": {
+       "type": "string",
+       "minLength": 1
+      },
+      "cluster_id": {
+       "type": "string",
+       "minLength": 1
+      },
+      "run_id": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
     }
    }
   }

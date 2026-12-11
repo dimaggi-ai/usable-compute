@@ -93,6 +93,27 @@ class Claims(unittest.TestCase):
         self.assertTrue(vf.validate_claim(claim(fabric=bad), self.profiles))
         self.assertEqual(vf.validate_claim(claim(fabric=profile()), self.profiles), [])
 
+    def test_capacity_needs_a_known_measure(self):
+        # Regression for an external review probe: any unit and any value used to pass.
+        errs = vf.validate_claim(claim(useful_capacity={"value": 1e30, "unit": "bananas"}), self.profiles)
+        self.assertTrue(any("measure" in e for e in errs))
+
+    def test_useful_capacity_is_bounded_by_accelerators(self):
+        cap = {"value": 4097, "unit": "GPUs", "measure": "useful_accelerator_equivalents"}
+        self.assertTrue(vf.validate_claim(claim(useful_capacity=cap), self.profiles))
+        cap = {"value": 4096 * 720 + 1, "unit": "GPU-h", "measure": "useful_accelerator_hours", "horizon_hours": 720}
+        self.assertTrue(any("exceeds" in e for e in vf.validate_claim(claim(useful_capacity=cap), self.profiles)))
+        cap = {"value": 10, "unit": "GPU-h", "measure": "useful_accelerator_hours"}
+        self.assertTrue(any("horizon_hours" in e for e in vf.validate_claim(claim(useful_capacity=cap), self.profiles)))
+
+    def test_evidence_class_cannot_be_self_promoted(self):
+        errs = vf.validate_claim(claim(evidence_class="PRODUCTION_QUALIFIED"), self.profiles)
+        self.assertTrue(any("cannot be granted" in e for e in errs))
+        self.assertTrue(any("receipt" in e for e in vf.validate_claim(claim(evidence_class="MEASURED"), self.profiles)))
+        receipt = {"source": "run log", "as_of": "2026-12-11", "cluster_id": "c1", "run_id": "r1"}
+        self.assertEqual(vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=receipt), self.profiles), [])
+        self.assertTrue(vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=dict(receipt, as_of="soon")), self.profiles))
+
     def test_non_finite_capacity_is_rejected(self):
         self.assertTrue(vf.validate_claim(claim(useful_capacity={"value": float("nan"), "unit": "GPU-h"}), self.profiles))
 
