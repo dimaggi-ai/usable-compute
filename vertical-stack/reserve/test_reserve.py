@@ -1,0 +1,329 @@
+"""Unit tests for DIMAGGI Reserve (Hot-Swap & Redundancy Controller)."""
+
+from __future__ import annotations
+
+import math
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+_VS_ROOT = _THIS_DIR.parent
+for p in (str(_THIS_DIR), str(_VS_ROOT)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from fabric_qualification import make_reference_fabric_profile  # noqa: E402
+from hotswap_controller import (  # noqa: E402
+    FABRIC_ASSUMPTIONS_DATE,
+    HotSwapState,
+    HotSwapStateMachine,
+    size_hotswap_pool,
+    verify_receipt_chain,
+)
+
+
+def _ndr_profile() -> dict:
+    return make_reference_fabric_profile("reserve-ndr-400g", scale_out_technology="infiniband_ndr", scale_out_bw_gbps=400.0)
+
+
+def _xdr_profile() -> dict:
+    return make_reference_fabric_profile("reserve-xdr-800g", scale_out_technology="infiniband_xdr", scale_out_bw_gbps=800.0)
+
+
+def _roce_profile() -> dict:
+    return make_reference_fabric_profile("reserve-roce-400g", scale_out_technology="roce_v2_dcqcn", scale_out_bw_gbps=400.0)
+
+
+class TestDimaggiReserve(unittest.TestCase):
+    def test_normal_hotswap_cutover_reaches_complete(self) -> None:
+        sm = HotSwapStateMachine(cluster_id="cluster-ib-01")
+        result = sm.execute_cutover(
+            faulty_node_id="gpu-node-07",
+            spare_node_id="spare-node-01",
+            single_coherent_fabric=True,
+            scale_out_fabric="infiniband_ndr",
+            spare_fabric_healthy=True,
+            spare_rail_link_gbps=400.0,
+            checkpoint_drain_ok=True,
+            post_cutover_goodput_ratio=0.93,
+            min_goodput_threshold=0.88,
+            fabric_profile=_ndr_profile(),
+        )
+
+        self.assertTrue(result.succeeded)
+        self.assertFalse(result.rolled_back)
+        self.assertIsNone(result.rollback_reason)
+        self.assertEqual(result.final_state, HotSwapState.COMPLETE)
+        self.assertEqual(result.qualification_status, "SIMULATED")
+        self.assertEqual(result.fabric_assumptions_date, FABRIC_ASSUMPTIONS_DATE)
+        self.assertTrue(result.chain_valid)
+
+        visited = [r.to_state for r in result.receipts]
+        self.assertEqual(
+            visited,
+            [
+                "DETECT",
+                "VERIFY_SPARE_FABRIC",
+                "CORDON_FAULTY",
+                "CHECKPOINT_DRAIN",
+                "PROMOTE_SPARE",
+                "VERIFY_GOODPUT",
+                "COMPLETE",
+            ],
+        )
+
+    def test_automatic_rollback_on_degraded_spare_fabric(self) -> None:
+        sm = HotSwapStateMachine(cluster_id="cluster-ib-02")
+        result = sm.execute_cutover(
+            faulty_node_id="gpu-node-03",
+            spare_node_id="spare-node-02",
+            single_coherent_fabric=True,
+            scale_out_fabric="infiniband_ndr",
+            spare_fabric_healthy=False,
+            spare_rail_link_gbps=200.0,
+            checkpoint_drain_ok=True,
+            post_cutover_goodput_ratio=0.94,
+            min_goodput_threshold=0.85,
+            fabric_profile=_ndr_profile(),
+        )
+
+        self.assertFalse(result.succeeded)
+        self.assertTrue(result.rolled_back)
+        self.assertEqual(result.final_state, HotSwapState.ROLLBACK)
+        self.assertIn("failed fabric/rail verification", result.rollback_reason or "")
+        self.assertTrue(result.chain_valid)
+
+        visited = [r.to_state for r in result.receipts]
+        self.assertEqual(visited, ["DETECT", "VERIFY_SPARE_FABRIC", "ROLLBACK"])
+        self.assertNotIn("CORDON_FAULTY", visited)
+        self.assertNotIn("PROMOTE_SPARE", visited)
+
+    def test_automatic_rollback_on_low_post_cutover_goodput(self) -> None:
+        sm = HotSwapStateMachine(cluster_id="cluster-roce-01")
+        result = sm.execute_cutover(
+            faulty_node_id="gpu-node-11",
+            spare_node_id="spare-node-04",
+            single_coherent_fabric=True,
+            scale_out_fabric="roce_v2_dcqcn",
+            spare_fabric_healthy=True,
+            spare_rail_link_gbps=400.0,
+            checkpoint_drain_ok=True,
+            post_cutover_goodput_ratio=0.71,
+            min_goodput_threshold=0.85,
+            fabric_profile=_roce_profile(),
+        )
+
+        self.assertFalse(result.succeeded)
+        self.assertTrue(result.rolled_back)
+        self.assertEqual(result.final_state, HotSwapState.ROLLBACK)
+        self.assertIn("below threshold", result.rollback_reason or "")
+        self.assertTrue(result.chain_valid)
+        self.assertEqual(
+            [r.to_state for r in result.receipts],
+            [
+                "DETECT",
+                "VERIFY_SPARE_FABRIC",
+                "CORDON_FAULTY",
+                "CHECKPOINT_DRAIN",
+                "PROMOTE_SPARE",
+                "VERIFY_GOODPUT",
+                "ROLLBACK",
+            ],
+        )
+
+    def test_b2_refuses_id_only_missing_undated_and_multisite_fabric(self) -> None:
+        # Regression B2: missing fabric_profile (ID-only / boolean-only) must be refused
+        with self.assertRaises(ValueError):
+            size_hotswap_pool(
+                coherent_nodes=16,
+                gpus_per_node=8,
+                target_availability_nines=3.5,
+                failure_domains=4,
+                single_coherent_fabric=True,
+                scale_out_fabric="infiniband_ndr",
+                raw_price_per_gpu_hr=3.20,
+            )
+
+        sm = HotSwapStateMachine(cluster_id="id-only-cluster")
+        with self.assertRaises(ValueError):
+            sm.execute_cutover(
+                faulty_node_id="n1",
+                spare_node_id="s1",
+                single_coherent_fabric=True,
+                scale_out_fabric="infiniband_ndr",
+                spare_fabric_healthy=True,
+                spare_rail_link_gbps=400.0,
+                checkpoint_drain_ok=True,
+                post_cutover_goodput_ratio=0.92,
+            )
+
+        # Undated provenance must be refused
+        undated = _ndr_profile()
+        undated["provenance"]["scale_out.oversubscription"]["as_of"] = ""
+        with self.assertRaises(ValueError):
+            size_hotswap_pool(
+                coherent_nodes=16,
+                gpus_per_node=8,
+                target_availability_nines=3.5,
+                failure_domains=4,
+                single_coherent_fabric=True,
+                scale_out_fabric="infiniband_ndr",
+                raw_price_per_gpu_hr=3.20,
+                fabric_profile=undated,
+            )
+
+        # Multi-site refusal (sites > 1 or single_coherent_fabric=False)
+        with self.assertRaises(ValueError):
+            size_hotswap_pool(
+                coherent_nodes=32,
+                gpus_per_node=8,
+                target_availability_nines=4.0,
+                failure_domains=4,
+                single_coherent_fabric=True,
+                scale_out_fabric="infiniband_ndr",
+                raw_price_per_gpu_hr=3.20,
+                fabric_profile=_ndr_profile(),
+                sites=2,
+            )
+        with self.assertRaises(ValueError):
+            size_hotswap_pool(
+                coherent_nodes=32,
+                gpus_per_node=8,
+                target_availability_nines=4.0,
+                failure_domains=4,
+                single_coherent_fabric=False,
+                scale_out_fabric="infiniband_ndr",
+                raw_price_per_gpu_hr=3.20,
+                fabric_profile=_ndr_profile(),
+            )
+
+        # Unqualified fabrics refusal
+        for bad_fabric in ("ethernet_tcp_only", "none", "", "wan_vpn"):
+            with self.subTest(fabric=bad_fabric):
+                with self.assertRaises(ValueError):
+                    size_hotswap_pool(
+                        coherent_nodes=32,
+                        gpus_per_node=8,
+                        target_availability_nines=3.5,
+                        failure_domains=4,
+                        single_coherent_fabric=True,
+                        scale_out_fabric=bad_fabric,
+                        raw_price_per_gpu_hr=3.20,
+                        fabric_profile=_ndr_profile(),
+                    )
+
+    def test_refuses_non_finite_and_negative_inputs(self) -> None:
+        for bad_val in (math.nan, math.inf, -math.inf, -1.0, 0.0):
+            with self.subTest(raw_price=bad_val):
+                with self.assertRaises(ValueError):
+                    size_hotswap_pool(
+                        coherent_nodes=16,
+                        gpus_per_node=8,
+                        target_availability_nines=3.5,
+                        failure_domains=4,
+                        single_coherent_fabric=True,
+                        scale_out_fabric="infiniband_ndr",
+                        raw_price_per_gpu_hr=bad_val,
+                        fabric_profile=_ndr_profile(),
+                    )
+
+        for bad_nines in (math.nan, math.inf, -3.0, 0.0):
+            with self.subTest(nines=bad_nines):
+                with self.assertRaises(ValueError):
+                    size_hotswap_pool(
+                        coherent_nodes=16,
+                        gpus_per_node=8,
+                        target_availability_nines=bad_nines,
+                        failure_domains=4,
+                        single_coherent_fabric=True,
+                        scale_out_fabric="infiniband_ndr",
+                        raw_price_per_gpu_hr=2.50,
+                        fabric_profile=_ndr_profile(),
+                    )
+
+        sm = HotSwapStateMachine()
+        with self.assertRaises(ValueError):
+            sm.execute_cutover(
+                faulty_node_id="n1",
+                spare_node_id="s1",
+                single_coherent_fabric=True,
+                scale_out_fabric="infiniband_ndr",
+                spare_fabric_healthy=True,
+                spare_rail_link_gbps=math.nan,
+                checkpoint_drain_ok=True,
+                post_cutover_goodput_ratio=0.90,
+                fabric_profile=_ndr_profile(),
+            )
+
+    def test_failure_domain_spread_and_reserve_economics(self) -> None:
+        with self.assertRaises(ValueError):
+            size_hotswap_pool(
+                coherent_nodes=64,
+                gpus_per_node=8,
+                target_availability_nines=4.0,
+                failure_domains=1,
+                single_coherent_fabric=True,
+                scale_out_fabric="infiniband_ndr",
+                raw_price_per_gpu_hr=3.50,
+                fabric_profile=_ndr_profile(),
+            )
+
+        plan = size_hotswap_pool(
+            coherent_nodes=64,
+            gpus_per_node=8,
+            target_availability_nines=4.0,
+            failure_domains=4,
+            single_coherent_fabric=True,
+            scale_out_fabric="infiniband_ndr",
+            raw_price_per_gpu_hr=3.50,
+            fabric_profile=_ndr_profile(),
+        )
+
+        self.assertEqual(plan["qualification_status"], "SIMULATED")
+        self.assertEqual(plan["ettr_projection"]["qualification"], "SIMULATED")
+        self.assertGreater(plan["ettr_projection"]["projected_ettr_reduction_pct"], 80.0)
+        self.assertTrue(plan["domain_spread_compliant"])
+        self.assertGreaterEqual(plan["spare_nodes"], 2)
+        self.assertGreaterEqual(plan["distinct_domains_used"], 2)
+        self.assertLess(plan["max_spares_per_domain"], plan["spare_nodes"])
+        self.assertEqual(sum(plan["spare_placement_by_domain"].values()), plan["spare_nodes"])
+
+        expected_without = 3.50 / 0.94
+        expected_with = ((64 + plan["spare_nodes"]) * 8 * 3.50) / (64 * 8 * 0.94)
+        self.assertAlmostEqual(
+            plan["reserve_overhead_per_useful_gpu_hr"],
+            expected_with - expected_without,
+            places=5,
+        )
+
+    def test_hash_chain_verification_detects_tampering(self) -> None:
+        sm = HotSwapStateMachine(cluster_id="cluster-chain-01")
+        result = sm.execute_cutover(
+            faulty_node_id="gpu-node-01",
+            spare_node_id="spare-node-09",
+            single_coherent_fabric=True,
+            scale_out_fabric="infiniband_xdr",
+            spare_fabric_healthy=True,
+            spare_rail_link_gbps=800.0,
+            checkpoint_drain_ok=True,
+            post_cutover_goodput_ratio=0.95,
+            min_goodput_threshold=0.90,
+            fabric_profile=_xdr_profile(),
+        )
+        self.assertTrue(verify_receipt_chain(result.receipts))
+
+        tampered = list(result.receipts)
+        tampered[1] = replace(tampered[1], details_json='{"tampered":true}')
+        self.assertFalse(verify_receipt_chain(tampered))
+
+        broken_link = list(result.receipts)
+        broken_link[2] = replace(broken_link[2], prev_hash="f" * 64)
+        self.assertFalse(verify_receipt_chain(broken_link))
+
+        self.assertFalse(verify_receipt_chain([]))
+
+
+if __name__ == "__main__":
+    unittest.main()

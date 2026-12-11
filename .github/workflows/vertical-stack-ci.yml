@@ -1,0 +1,31 @@
+name: Vertical Stack CI
+on:
+  pull_request:
+    paths:
+      - "vertical-stack/**"
+      - ".github/workflows/vertical-stack-ci.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "vertical-stack/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.12"
+      - name: Run all 30 vertical-stack product tests
+        run: |
+          (cd vertical-stack/reserve && python3 -m unittest -v test_reserve.py)
+          (cd vertical-stack/fabricops && python3 -m unittest -v test_fabricops.py)
+          (cd vertical-stack/dispatch && python3 -m unittest -v test_dispatch.py)
+          (cd vertical-stack/token-factory && python3 -m unittest -v test_token_factory.py)
+          (cd vertical-stack/suite && python3 -m unittest -v test_vertical_suite.py)
+      - name: Smoke-test turnkey CLI
+        run: python3 vertical-stack/dimaggi_stack.py demo

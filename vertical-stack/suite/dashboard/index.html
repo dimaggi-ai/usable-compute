@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DIMAGGI AI — Vertically Integrated Infrastructure Stack</title>
+<style>
+  :root { --bg:#09111f; --card:#111c30; --border:#233352; --text:#e6edf7; --muted:#93a4bf; --accent:#38bdf8; --ok:#22c55e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:18px 28px; border-bottom:1px solid var(--border); background:#0c1526; }
+  .brand { display:flex; align-items:center; gap:12px; font-weight:700; letter-spacing:.04em; }
+  .brand svg { width:28px; height:28px; }
+  main { max-width:1180px; margin:0 auto; padding:24px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-bottom:24px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .card h3 { margin:0 0 8px 0; font-size:15px; color:var(--accent); }
+  .big { font-size:24px; font-weight:700; margin:6px 0; }
+  .sub { font-size:12px; color:var(--muted); }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:18px; border-top:1px solid var(--border); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256.00 256.00">
+  <g transform="translate(28.00 28.00)">
+  <line x1="100.00" y1="100.00" x2="100.00" y2="32.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="148.08" y2="51.92" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="168.00" y2="100.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="148.08" y2="148.08" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="100.00" y2="168.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="51.92" y2="148.08" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="32.00" y2="100.00" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <line x1="100.00" y1="100.00" x2="51.92" y2="51.92" stroke="#FFFFFF" stroke-width="5.60" stroke-linecap="round"/>
+  <path d="M 100.00 20.75 L 111.25 32.00 L 100.00 43.25 L 88.75 32.00 Z" fill="#76b0be"/>
+  <rect x="140.48" y="44.32" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 168.00 88.75 L 179.25 100.00 L 168.00 111.25 L 156.75 100.00 Z" fill="#76b0be"/>
+  <rect x="140.48" y="140.48" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 100.00 156.75 L 111.25 168.00 L 100.00 179.25 L 88.75 168.00 Z" fill="#76b0be"/>
+  <rect x="44.32" y="140.48" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 32.00 88.75 L 43.25 100.00 L 32.00 111.25 L 20.75 100.00 Z" fill="#76b0be"/>
+  <rect x="44.32" y="44.32" width="15.20" height="15.20" fill="#B9BEC4"/>
+  <path d="M 100.00 83.00 L 117.00 100.00 L 100.00 117.00 L 83.00 100.00 Z" fill="#FFFFFF"/>
+</g>
+</svg><span>DIMAGGI AI — VERTICALLY INTEGRATED STACK</span></div>
+  <div class="sub">Maturity: M2 (Verified Offline Contracts) &middot; Evidence: SIMULATED &middot; Schema: fabric-qualification/v1</div>
+</header>
+<main id="main-content">
+  <h2>Bottom-to-Top Coherent Cluster Infrastructure Summary</h2>
+  <div id="cards" class="grid"></div>
+</main>
+<footer>DIMAGGI AI &middot; Coherent Clusters Standard (fabric-qualification/v1, 2026-12-10) &middot; Simulated outputs are not production guarantees.</footer>
+<script>
+const D = {"reserve": {"qualification_status": "SIMULATED", "fabric_assumptions_date": "2026-12-10", "fabric_assumptions": {"single_coherent_fabric": true, "scale_out_fabric": "infiniband_ndr", "bw_gbps_per_gpu": 400.0, "oversubscription": "1:1", "congestion_control": "adaptive_routing_cc", "scale_up_domain": "nvlink_nvswitch", "baseline_goodput_ratio": 0.94}, "coherent_nodes": 16, "spare_nodes": 3, "redundancy_scheme": "N+3", "gpus_per_node": 8, "raw_active_gpus": 128, "raw_spare_gpus": 24, "total_raw_gpus": 152, "useful_cluster_gpus": 120.32, "failure_domains": 4, "distinct_domains_used": 3, "max_spares_per_domain": 1, "spare_placement_by_domain": {"fd-1": 1, "fd-2": 1, "fd-3": 1, "fd-4": 0}, "domain_spread_compliant": true, "target_availability_nines": 3.5, "target_availability": 0.99968377, "achieved_availability_simulated": 0.99983617, "raw_price_per_gpu_hr": 3.19, "effective_cost_per_useful_gpu_hr_without_reserve": 3.393617, "effective_cost_per_useful_gpu_hr_with_reserve": 4.02992, "reserve_overhead_per_useful_gpu_hr": 0.636303, "reserve_overhead_pct": 18.75, "ettr_projection": {"qualification": "SIMULATED", "cold_ettr_minutes": 45.0, "hotswap_ettr_minutes": 3.5, "projected_ettr_reduction_pct": 92.22}}, "dispatch": {"evidence_class": "SIMULATED", "assumptions_date": "2026-12-10", "num_requests": 200, "seed": 42, "fleet_capacity": {"assumptions_date": "2026-12-10", "evidence_class": "SIMULATED", "raw_accelerator_count": 56, "useful_coherent_accelerator_capacity": 36.5235, "refused_pod_ids": ["pod-multisite-refused"]}, "dispatch": {"p50_ttft_ms": 48.172, "p99_ttft_ms": 143.304, "kv_cache_hit_rate": 0.97, "slo_pass_rate": 0.98, "goodput_tokens_per_s": 1023.33, "refused_pod_routes": 0}, "round_robin": {"p50_ttft_ms": 105.777, "p99_ttft_ms": 414.524, "kv_cache_hit_rate": 0.79, "slo_pass_rate": 0.615, "goodput_tokens_per_s": 615.62, "refused_pod_routes": 28}, "deltas": {"p50_ttft_reduction_pct": 54.46, "p99_ttft_reduction_pct": 65.43, "kv_cache_hit_rate_gain": 0.18, "slo_pass_rate_gain": 0.365, "goodput_delta_pct": 66.23}}};
+const cards = [
+  {
+    title: "L2 · DIMAGGI Reserve (Hot-Swap Pool)",
+    big: `${D.reserve.spare_nodes} Hot Spares / ${D.reserve.coherent_nodes} Nodes`,
+    sub: `Reserve overhead: $${D.reserve.reserve_overhead_per_useful_gpu_hr}/useful GPU-hr · Spread across ${D.reserve.failure_domains} failure domains`
+  },
+  {
+    title: "L4 · DIMAGGI Dispatch (KV-Cache + Fabric Router)",
+    big: `-${D.dispatch.deltas.p99_ttft_reduction_pct.toFixed(1)}% p99 TTFT`,
+    sub: `Goodput +${D.dispatch.deltas.goodput_delta_pct.toFixed(1)}% vs Round-Robin · Refused pod routes: ${D.dispatch.dispatch.refused_pod_routes}`
+  },
+  {
+    title: "L5 · Token Factory (Delegated)",
+    big: the Token Factory engine (separate, internal),
+    sub: `TPM dissection and Lease vs. Own delegate to the Token Factory engine (separate, internal) (one-writer rule).`
+  }
+];
+const root = document.getElementById('cards');
+for (const c of cards) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `<h3>${c.title}</h3><div class="big">${c.big}</div><div class="sub">${c.sub}</div>`;
+  root.appendChild(el);
+}
+</script>
+</body>
+</html>
