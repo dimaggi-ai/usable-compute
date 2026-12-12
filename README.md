@@ -22,3 +22,7 @@ for the public portfolio.
 
 [Cover strategy](COVER_STRATEGY.md): clear research copy, restrained illustrations,
 and proofreading checks.
+
+## Fabric qualification
+
+Capacity across the portfolio means coherent clusters, not raw accelerator counts. The shared `fabric-qualification/v1` schema, validator, dated fabric profiles and member inventory are in [`fabric/`](fabric/README.md) (tracker #143).
