@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from typing import Any, Mapping
 
 SCHEMA = "fabric-qualification/v1"
@@ -23,6 +24,11 @@ REQUIRED = (
     ("scale_out", "max_accelerators_per_fabric"),
 )
 INTEGER = {"domain_size", "max_accelerators_per_fabric"}
+
+# Dates after this are refused: provenance cannot be dated in the future.
+# None means today (UTC), matching usable-compute#11@40940f7.
+REFERENCE_DATE: dt.date | None = None
+_STRICT_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _num_errors(path: str, value: Any) -> list[str]:
@@ -38,16 +44,31 @@ def _num_errors(path: str, value: Any) -> list[str]:
     return [] if value > 0 else [f"{path}: must be > 0"]
 
 
-def _date_ok(value: Any) -> bool:
+def _resolve_reference_date(reference_date: dt.date | str | None = None) -> dt.date:
+    if reference_date is None:
+        return REFERENCE_DATE or dt.datetime.now(dt.timezone.utc).date()
+    if isinstance(reference_date, dt.datetime):
+        return reference_date.date()
+    if isinstance(reference_date, dt.date):
+        return reference_date
+    if isinstance(reference_date, str) and _STRICT_DATE.fullmatch(reference_date):
+        return dt.date.fromisoformat(reference_date)
+    raise ValueError("reference_date must be a datetime.date or strict YYYY-MM-DD string")
+
+
+def _date_ok(value: Any, *, reference_date: dt.date | str | None = None) -> bool:
+    """A strict YYYY-MM-DD string on or before the reference date (default UTC today)."""
+    if not isinstance(value, str) or not _STRICT_DATE.fullmatch(value):
+        return False
     try:
-        dt.date.fromisoformat(str(value))
-        return True
+        return dt.date.fromisoformat(value) <= _resolve_reference_date(reference_date)
     except ValueError:
         return False
 
 
-def validate_profile(doc: Any) -> list[str]:
+def validate_profile(doc: Any, *, reference_date: dt.date | str | None = None) -> list[str]:
     """Validate a fabric-qualification/v1 profile document."""
+    ref_date = _resolve_reference_date(reference_date)
     errors: list[str] = []
     if not isinstance(doc, Mapping) or doc.get("schema") != SCHEMA or doc.get("kind") != "profile":
         return [f"not a {SCHEMA} profile"]
@@ -56,8 +77,10 @@ def validate_profile(doc: Any) -> list[str]:
     prov = doc.get("provenance")
     if not isinstance(prov, Mapping):
         return errors + ["provenance: missing"]
+    checked_paths: set[str] = set()
     for section, field in REQUIRED:
         path = f"{section}.{field}"
+        checked_paths.add(path)
         block = doc.get(section)
         if not isinstance(block, Mapping) or field not in block:
             errors.append(f"{path}: missing")
@@ -69,8 +92,18 @@ def validate_profile(doc: Any) -> list[str]:
             continue
         if not isinstance(entry.get("source"), str) or not entry["source"].strip():
             errors.append(f"provenance[{path}].source: must be non-empty")
-        if not _date_ok(entry.get("as_of")):
-            errors.append(f"provenance[{path}].as_of: must be an ISO date")
+        if not _date_ok(entry.get("as_of"), reference_date=ref_date):
+            errors.append(
+                f"provenance[{path}].as_of: must be an ISO date, not after the reference date"
+            )
+    for path, entry in prov.items():
+        if path in checked_paths:
+            continue
+        if isinstance(entry, Mapping) and "as_of" in entry:
+            if not _date_ok(entry.get("as_of"), reference_date=ref_date):
+                errors.append(
+                    f"provenance[{path}].as_of: must be an ISO date, not after the reference date"
+                )
     storage = doc.get("storage")
     if not isinstance(storage, Mapping) or "checkpoint_bandwidth_gbps_per_accelerator" not in storage:
         errors.append(
@@ -93,8 +126,14 @@ def validate_profile(doc: Any) -> list[str]:
     return errors
 
 
-def validate_claim(doc: Any, profiles: Mapping[str, Mapping[str, Any]] | None = None) -> list[str]:
+def validate_claim(
+    doc: Any,
+    profiles: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    reference_date: dt.date | str | None = None,
+) -> list[str]:
     """Validate a fabric-qualification/v1 claim document."""
+    ref_date = _resolve_reference_date(reference_date)
     if not isinstance(doc, Mapping) or doc.get("schema") != SCHEMA or doc.get("kind") != "claim":
         return [f"not a {SCHEMA} claim"]
     errors: list[str] = []
@@ -119,7 +158,7 @@ def validate_claim(doc: Any, profiles: Mapping[str, Mapping[str, Any]] | None = 
             return errors + [f"fabric: profile {fabric!r} not found"]
     elif isinstance(fabric, Mapping):
         profile = fabric
-        perr = validate_profile(profile)
+        perr = validate_profile(profile, reference_date=ref_date)
         if perr:
             return errors + [f"fabric (inline): {e}" for e in perr]
     else:
@@ -146,12 +185,14 @@ def require_qualified_fabric(
     accelerators: int | None = None,
     sites: int = 1,
     single_fabric: bool = True,
+    reference_date: dt.date | str | None = None,
 ) -> Mapping[str, Any]:
     """Fail-closed gate requiring an explicit valid fabric-qualification/v1 profile.
 
-    Refuses None, missing/undated provenance, multi-site claims (sites > 1 or
+    Refuses None, missing/undated/future-dated provenance, multi-site claims (sites > 1 or
     single_fabric=False), or accelerator counts exceeding max_accelerators_per_fabric.
     """
+    ref_date = _resolve_reference_date(reference_date)
     if fabric_profile is None or not isinstance(fabric_profile, Mapping):
         raise ValueError(
             "Refused: explicit fabric-qualification/v1 profile is required; "
@@ -166,7 +207,7 @@ def require_qualified_fabric(
         raise ValueError(
             f"Refused: multi-site inventory (sites={sites!r}) is not one coherent fabric."
         )
-    errors = validate_profile(fabric_profile)
+    errors = validate_profile(fabric_profile, reference_date=ref_date)
     if errors:
         raise ValueError("Refused (fabric-qualification/v1): " + "; ".join(errors))
     if accelerators is not None:
@@ -179,7 +220,7 @@ def require_qualified_fabric(
             "sites": sites,
             "single_fabric": True,
         }
-        claim_errors = validate_claim(claim_doc)
+        claim_errors = validate_claim(claim_doc, reference_date=ref_date)
         if claim_errors:
             raise ValueError("Refused (fabric-qualification/v1 claim): " + "; ".join(claim_errors))
     return fabric_profile
