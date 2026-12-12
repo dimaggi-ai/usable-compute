@@ -114,6 +114,32 @@ class Claims(unittest.TestCase):
         self.assertEqual(vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=receipt), self.profiles), [])
         self.assertTrue(vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=dict(receipt, as_of="soon")), self.profiles))
 
+    def test_future_dated_provenance_and_receipts_are_rejected(self):
+        p = profile()
+        for entry in p["provenance"].values():
+            entry["as_of"] = "2999-01-01"
+        errs = vf.validate_profile(p)
+        self.assertTrue(errs and all("not after the reference date" in e for e in errs), errs)
+        receipt = {"source": "run log", "as_of": "2999-01-01", "cluster_id": "c1", "run_id": "r1"}
+        errs = vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=receipt), self.profiles)
+        self.assertTrue(any("not after the reference date" in e for e in errs), errs)
+
+    def test_reference_date_can_be_pinned(self):
+        p = profile()
+        dates = sorted(e["as_of"] for e in p["provenance"].values())
+        before = vf.dt.date.fromisoformat(dates[-1]) - vf.dt.timedelta(days=1)
+        try:
+            vf.REFERENCE_DATE = before
+            self.assertTrue(vf.validate_profile(p))
+            vf.REFERENCE_DATE = vf.dt.date.fromisoformat(dates[-1])
+            self.assertEqual(vf.validate_profile(p), [])
+        finally:
+            vf.REFERENCE_DATE = None
+        cli = [sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), "--as-of", before.isoformat(), str(PROFILES[0])]
+        newest = max(json.loads(PROFILES[0].read_text())["provenance"].values(), key=lambda e: e["as_of"])["as_of"]
+        r = subprocess.run(cli, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1 if newest > before.isoformat() else 0, r.stdout)
+
     def test_non_finite_capacity_is_rejected(self):
         self.assertTrue(vf.validate_claim(claim(useful_capacity={"value": float("nan"), "unit": "GPU-h"}), self.profiles))
 

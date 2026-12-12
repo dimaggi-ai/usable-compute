@@ -11,14 +11,15 @@ It handles two document kinds:
 * profile: a dated description of one fabric. It covers the scale-up domain,
   scale-out bandwidth per accelerator, oversubscription, the maximum number of
   accelerators on one fabric, storage and failure domains. Each required number
-  needs a non-empty source and an ISO as_of date in provenance.
+  needs a non-empty source and an ISO as_of date in provenance, no later than
+  the reference date (today, or --as-of).
 * claim: a capacity figure. It must name the fabric it assumes, either a profile
   id resolvable from --profiles or an inline profile. Its accelerator count must
   fit within that fabric, and a multi-site claim must not present itself as one
   fabric.
 
 Usage:
-  validate_fabric.py [--profiles DIR] DOC.json [DOC.json ...]
+  validate_fabric.py [--profiles DIR] [--as-of YYYY-MM-DD] DOC.json [DOC.json ...]
 Exit 0 when every document is valid, 1 otherwise; prints a JSON report.
 """
 from __future__ import annotations
@@ -54,10 +55,19 @@ def _num_errors(path, value):
     return [] if value > 0 else [f"{path}: must be > 0"]
 
 
+# Dates after this are refused: provenance cannot be dated in the future. None means today (UTC).
+# The CLI sets it with --as-of; library callers may set it for a scenario's own date.
+REFERENCE_DATE = None
+
+
+def _reference_date():
+    return REFERENCE_DATE or dt.datetime.now(dt.timezone.utc).date()
+
+
 def _date_ok(value):
+    """An ISO date (YYYY-MM-DD) on or before the reference date."""
     try:
-        dt.date.fromisoformat(str(value))
-        return True
+        return dt.date.fromisoformat(str(value)) <= _reference_date()
     except ValueError:
         return False
 
@@ -85,7 +95,7 @@ def validate_profile(doc):
         if not isinstance(entry.get("source"), str) or not entry["source"].strip():
             errors.append(f"provenance[{path}].source: must be non-empty")
         if not _date_ok(entry.get("as_of")):
-            errors.append(f"provenance[{path}].as_of: must be an ISO date")
+            errors.append(f"provenance[{path}].as_of: must be an ISO date, not after the reference date")
     storage = doc.get("storage")
     if not isinstance(storage, dict) or "checkpoint_bandwidth_gbps_per_accelerator" not in storage:
         errors.append("storage.checkpoint_bandwidth_gbps_per_accelerator: must be present (a number, or null with a note)")
@@ -104,7 +114,7 @@ def validate_profile(doc):
                 if not isinstance(entry.get("source"), str) or not entry["source"].strip():
                     errors.append(f"provenance[{path}].source: must be non-empty")
                 if not _date_ok(entry.get("as_of")):
-                    errors.append(f"provenance[{path}].as_of: must be an ISO date")
+                    errors.append(f"provenance[{path}].as_of: must be an ISO date, not after the reference date")
     if not isinstance(doc.get("failure_domains"), list) or not doc["failure_domains"]:
         errors.append("failure_domains: must be a non-empty list")
     return errors
@@ -150,7 +160,7 @@ def _check_evidence(doc):
         if missing:
             return [f"measurement_receipt: missing {missing}"]
         if not _date_ok(r.get("as_of")):
-            return ["measurement_receipt.as_of: must be an ISO date"]
+            return ["measurement_receipt.as_of: must be an ISO date, not after the reference date"]
     return []
 
 
@@ -219,8 +229,12 @@ def validate_document(doc, profiles):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--profiles", default=str(Path(__file__).with_name("profiles")))
+    ap.add_argument("--as-of", type=dt.date.fromisoformat, default=None,
+                    help="reference date (YYYY-MM-DD); dates after it are refused. Default: today (UTC)")
     ap.add_argument("documents", nargs="+")
     args = ap.parse_args(argv)
+    global REFERENCE_DATE
+    REFERENCE_DATE = args.as_of
     profiles = load_profiles(args.profiles)
     report = {}
     for d in args.documents:

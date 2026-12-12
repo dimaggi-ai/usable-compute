@@ -26,7 +26,7 @@ python3 -m unittest discover -s tools -p 'test_*.py'
 
 ## Rules the validator enforces
 
-- **Profiles.** Every required number needs a non-empty `source` and an ISO `as_of` date:
+- **Profiles.** Every required number needs a non-empty `source` and an ISO `as_of` date no later than the reference date (today in UTC, or `--as-of YYYY-MM-DD`):
   - scale-up domain size and bandwidth;
   - scale-out bandwidth per accelerator;
   - oversubscription (≥ 1);
