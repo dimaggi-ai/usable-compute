@@ -1,0 +1,11 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dimaggi-vertical-stack"
+version = "1.0.0"
+description = "DIMAGGI AI Vertically Integrated Infrastructure Stack: Reserve, FabricOps, Dispatch, Token Factory, and unified MCP/Dashboard."
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = []
