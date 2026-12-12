@@ -17,7 +17,7 @@
  },
  "storage": {
   "checkpoint_bandwidth_gbps_per_accelerator": null,
-  "note": "not stated by the sources; must be supplied before any checkpoint-sensitive capacity claim"
+  "note": "not stated by the sources; null. Under the workload contract (fabric-qualification/v1, version 1) a null checkpoint bandwidth is refused for every workload (reason checkpoint_null), so no workload qualifies on this profile until a sourced value is supplied. Today only hgx-h100-8gpu-400g-roce can qualify a workload."
  },
  "failure_domains": [
   "accelerator",

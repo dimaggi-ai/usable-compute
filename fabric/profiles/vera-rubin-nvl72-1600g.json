@@ -9,7 +9,7 @@
   "bandwidth_gbps_per_accelerator_unidirectional": 14400
  },
  "scale_out": {
-  "technology": "ConnectX-9 SuperNIC, 1.6 Tb/s per GPU",
+  "technology": "ConnectX-9 SuperNIC, 2 x 800 Gb/s per GPU",
   "bandwidth_gbps_per_accelerator": 1600,
   "oversubscription": 1.0,
   "topology": "rail-optimized, non-blocking (assumed)",
@@ -17,7 +17,7 @@
  },
  "storage": {
   "checkpoint_bandwidth_gbps_per_accelerator": null,
-  "note": "not stated by the sources; must be supplied before any checkpoint-sensitive capacity claim"
+  "note": "not stated by the sources; null. Under the workload contract (fabric-qualification/v1, version 1) a null checkpoint bandwidth is refused for every workload (reason checkpoint_null), so no workload qualifies on this profile until a sourced value is supplied. Today only hgx-h100-8gpu-400g-roce can qualify a workload."
  },
  "failure_domains": [
   "accelerator",
@@ -27,19 +27,19 @@
  ],
  "provenance": {
   "scale_up.domain_size": {
-   "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/: 72 Rubin GPUs in one NVLink 6 domain",
-   "as_of": "2026-12-07",
-   "basis": "retrieval date"
+   "source": "https://developer.nvidia.com/blog/inside-the-nvidia-rubin-platform-six-new-chips-one-ai-supercomputer/ (NVIDIA technical blog, published 2026-01-05): NVLink 6 switch enables all-to-all communication across 72 GPUs in Vera Rubin NVL72",
+   "as_of": "2026-01-05",
+   "basis": "publication date; checked 2026-12-12"
   },
   "scale_up.bandwidth_gbps_per_accelerator_unidirectional": {
-   "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/: NVLink 6, 3.6 TB/s per GPU (bidirectional) = 14,400 Gbit/s per direction",
-   "as_of": "2026-12-07",
-   "basis": "retrieval date"
+   "source": "https://developer.nvidia.com/blog/inside-the-nvidia-rubin-platform-six-new-chips-one-ai-supercomputer/ (NVIDIA technical blog, published 2026-01-05): NVLink 6 delivers 3.6 TB/s of bidirectional GPU-to-GPU bandwidth per GPU = 14,400 Gbit/s per direction",
+   "as_of": "2026-01-05",
+   "basis": "publication date; checked 2026-12-12"
   },
   "scale_out.bandwidth_gbps_per_accelerator": {
-   "source": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/: ConnectX-9 SuperNICs, 1.6 Tb/s per GPU",
-   "as_of": "2026-12-07",
-   "basis": "retrieval date"
+   "source": "https://developer.nvidia.com/blog/inside-the-nvidia-rubin-platform-six-new-chips-one-ai-supercomputer/ (NVIDIA technical blog, published 2026-01-05): 1.6 Tb/s of ConnectX-9 SuperNIC bandwidth per GPU (direction not stated; taken as line rate per direction, two 800 Gb/s SuperNICs per GPU per the Vera Rubin NVL72 reference architecture, docs.nvidia.com/reference-architectures/vera-rubin-nvl72-ai-factory/system-hardware)",
+   "as_of": "2026-01-05",
+   "basis": "publication date; checked 2026-12-12"
   },
   "scale_out.oversubscription": {
    "source": "scenario assumption: non-blocking (1:1) spine; not a vendor limit or a measured deployment",
@@ -52,5 +52,6 @@
    "basis": "design assumption, set per deployment"
   }
  },
- "note": "Per-accelerator bandwidth is unidirectional line rate. Vendor figures are vendor claims; limits marked 'design assumption' are scenario inputs."
+ "note": "Per-accelerator bandwidth is unidirectional line rate. Vendor figures are vendor claims; limits marked 'design assumption' are scenario inputs.",
+ "citation_note": "Finding 9 on internal tracker #143: the product page https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/ (checked 2026-12-12) does not contain '3.6 TB/s' or '1.6 Tb/s'. Its spec table lists NVLink bandwidth 3 TB/s per GPU (direction not stated) and networking bandwidth 0.45 TB/s per GPU, bidirectional. The values here are unchanged and now cite the NVIDIA technical blog, which states each one. The two NVIDIA pages differ on NVLink per GPU (3 vs 3.6 TB/s); the profile uses the figure whose direction is stated. A capacity claim sensitive to scale-up bandwidth should treat 12,000 Gbit/s per direction as the lower bound until NVIDIA reconciles them."
 }

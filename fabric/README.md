@@ -15,12 +15,13 @@ A multi-site inventory is never one fabric. Tracker: internal tracker #143.
 | `fabric-qualification.v1.schema.json` | Documentation schema for `profile` and `claim` documents |
 | `validate_fabric.py` | Normative stdlib validator. Exit 0 if every document is valid, 1 otherwise |
 | `profiles/*.json` | Dated fabric profiles: HGX H100 400G RoCE, GB300 NVL72 800G, Vera Rubin NVL72 1.6T |
-| `examples/claim-*.json` | One qualified claim, and one claim the validator must reject |
+| `examples/claim-*.json` | A qualified capacity claim, a qualified workload claim, and one claim the validator must reject |
+| `conformance/workload_requirements.json` | The workload contract's 22-row case table (version 1). Every implementation must pass it |
 | `inventory/scan_fabric_params.py`, `inventory/inventory-2026-12-07.json` | Read-only keyword inventory of fabric parameters in the 13 public members |
 | `../tools/test_fabric_validation.py` | Tests, run by the existing evidence workflow |
 
 ```sh
-python3 fabric/validate_fabric.py fabric/profiles/*.json fabric/examples/claim-qualified.json
+python3 fabric/validate_fabric.py fabric/profiles/*.json fabric/examples/claim-qualified.json fabric/examples/claim-workload-qualified.json
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
 
@@ -33,10 +34,25 @@ python3 -m unittest discover -s tools -p 'test_*.py'
   - `max_accelerators_per_fabric`.
 
   Values must be finite, positive and of the right type. Storage checkpoint bandwidth must be present: either a number with its own dated provenance entry (`storage.checkpoint_bandwidth_gbps_per_accelerator`), or `null` with a note saying why. Today only `hgx-h100-8gpu-400g-roce` states one: 0.977 Gbit/s per GPU, derived from the 2 TB/s sustained storage throughput that the Llama 3 paper reports for its 16K-GPU cluster (§3.3.1). The NVL72-class profiles stay `null` until a source is found. Failure domains must be listed.
-- **Claims.** A capacity figure must name its fabric, either a profile id or an inline profile. It is rejected when:
-  - it has no fabric;
-  - its accelerator count exceeds one fabric's limit;
+- **Dates and numbers.** Every `as_of` is a strict `YYYY-MM-DD` string (not `20240731` or `2024-W01`), no later than the reference date. Integer fields (`domain_size`, `max_accelerators_per_fabric`) refuse floats such as `18432.0`. Any number whose magnitude exceeds 10^15 (for example `10**400`) is refused, never raised as an exception.
+- **Claims.** A capacity figure states `sites` (a positive integer) and a boolean `single_fabric`. It is rejected when:
+  - either is missing, or `single_fabric` is not a boolean (`0`, `null` and `"false"` are refused);
+  - a single-fabric claim has no fabric (a profile id or an inline profile), or its accelerator count exceeds that fabric's limit;
   - it presents several sites as one fabric.
+
+  A multi-site claim sets `single_fabric` to `false`, names no top-level fabric and carries `site_claims`: one sub-claim per site, each with `site`, `fabric` and `accelerators` (and an optional `note`). Each site is checked as its own fabric, including its size limit, and the site accelerators must add up to the claim's.
+
+## Workload requirements (contract version 1)
+
+A fabric qualifies for a workload only if it can carry that workload. The contract is dimaggi-cto's decision on internal tracker #150. This file's `check_workload_requirements(fabric, requirements)` is the normative implementation, and `conformance/workload_requirements.json` is the case table that every implementation must pass. A change to either is a version 2 decision by dimaggi-cto on task 143.
+
+- `validate_claim` runs the check when a claim has a `workload_requirements` key, with any value, including `null`. A claim without the key stays a pure capacity claim. No placement path may call `validate_claim` without the key; in this repository only the validator and its tests call it, and a test enforces that.
+- Requirements: `min_scale_up_domain` (an integer ≥ 1), `min_scale_out_gbps_per_accel` and `min_checkpoint_gbps_per_accel` (finite numbers ≥ 0) are required. `max_oversubscription` (a finite number ≥ 1) is optional. There are no defaults.
+- The fabric is read raw from the profile (`fabric_view`): scale-up `domain_size`, scale-out bandwidth per accelerator, oversubscription and storage checkpoint bandwidth per accelerator.
+- A fabric qualifies when every condition holds (all bounds inclusive): domain ≥ minimum; scale-out ÷ oversubscription ≥ minimum; checkpoint ≥ minimum; oversubscription ≤ `max_oversubscription` when it is given. A `null` checkpoint bandwidth is refused for every workload, even with a minimum of 0.
+- Reason codes, first match wins: `empty_requirements`, `bad_value`, `unknown_key`, `missing_key`, `fabric_invalid`, `checkpoint_null`, `scale_up_domain`, `scale_out`, `checkpoint`, `oversubscription_limit`. A claim's error string starts with the code.
+- Multi-site claims state requirements once, at the top level, and each site's fabric is checked in claim order. The error names the first failing site. A sub-claim that carries its own `workload_requirements` key is refused with `unknown_key`, before any requirements are checked.
+- **Today only `hgx-h100-8gpu-400g-roce` can qualify a workload.** The NVL72-class profiles state no checkpoint bandwidth, so every workload on them is refused with `checkpoint_null` until a sourced value is supplied. This is intended. On the H100 profile, scale-out after oversubscription is 400 ÷ 7 = 57.1 Gbit/s per GPU, so a job that needs 100 is refused with `scale_out` even though it fits by count.
 
 Profiles describe configurations. They are vendor claims or scenario assumptions, as each provenance entry's `basis` says, and never measurements of a deployed cluster.
 
