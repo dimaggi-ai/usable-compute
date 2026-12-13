@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 _THIS_DIR = Path(__file__).resolve().parent
 _VS_ROOT = _THIS_DIR.parent
@@ -256,6 +258,65 @@ class TestDimaggiReserve(unittest.TestCase):
                 post_cutover_goodput_ratio=0.90,
                 fabric_profile=_ndr_profile(),
             )
+
+    def test_pool_ceiling_includes_spares_and_recovers_at_equality(self) -> None:
+        def plan(limit):
+            return size_hotswap_pool(
+                8, 8, 4, 4, True, "infiniband_ndr", 1.0,
+                fabric_profile=make_reference_fabric_profile(max_accelerators=limit),
+            )
+
+        for limit in (63, 64, 87, 87.0):
+            with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "max_accelerators_per_fabric"):
+                plan(limit)
+        for limit in (88, 89):
+            result = plan(limit)
+            self.assertEqual(result["raw_active_gpus"], 64)
+            self.assertEqual(result["raw_spare_gpus"], 24)
+            self.assertEqual(result["total_raw_gpus"], 88)
+            self.assertEqual(result["useful_cluster_gpus"], 60.16)
+
+    def test_pool_refuses_unrepresentable_counts_prices_and_costs(self) -> None:
+        valid = dict(
+            coherent_nodes=8, gpus_per_node=8, target_availability_nines=4,
+            failure_domains=4, single_coherent_fabric=True, scale_out_fabric="infiniband_ndr",
+            raw_price_per_gpu_hr=1.0, fabric_profile=_ndr_profile(),
+        )
+        for field in ("coherent_nodes", "gpus_per_node",
+                      "target_availability_nines", "raw_price_per_gpu_hr"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                size_hotswap_pool(**{**valid, field: 10**400})
+        # A regression must fail without trying to materialize an enormous domain map.
+        def bounded_range(*args):
+            self.assertLessEqual(max(args), 1_000_000)
+            return range(*args)
+        with patch("hotswap_controller.range", bounded_range, create=True), self.assertRaises(ValueError):
+            size_hotswap_pool(**{**valid, "failure_domains": 10**400})
+        with self.assertRaises(ValueError):
+            size_hotswap_pool(**{**valid, "raw_price_per_gpu_hr": sys.float_info.max})
+        with self.assertRaises(ValueError):
+            size_hotswap_pool(**{**valid, "fabric_profile":
+                make_reference_fabric_profile(max_accelerators=10**400)})
+        json.dumps(size_hotswap_pool(**valid), allow_nan=False)
+
+    def test_large_pool_has_finite_minimal_spare_solution(self) -> None:
+        # Independent recurrence from zero failures, still representable at this size.
+        plan = size_hotswap_pool(
+            16000, 1, 4, 4, True, "infiniband_ndr", 1.0, fabric_profile=_ndr_profile(),
+        )
+        def coverage(k):
+            n = 16000 + k
+            mass = 0.985**n
+            total = mass
+            for i in range(1, k + 1):
+                mass *= (n - i + 1) * 0.015 / (i * 0.985)
+                total += mass
+            return total
+        k = plan["spare_nodes"]
+        self.assertLess(coverage(k - 1), 0.9999)
+        self.assertGreaterEqual(coverage(k), 0.9999)
+        self.assertAlmostEqual(plan["achieved_availability_simulated"], coverage(k), places=7)
+        json.dumps(plan, allow_nan=False)
 
     def test_failure_domain_spread_and_reserve_economics(self) -> None:
         with self.assertRaises(ValueError):

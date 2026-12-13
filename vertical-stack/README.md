@@ -17,6 +17,16 @@
 
 ---
 
+## Reserve sizing limits
+
+A simulated hot-spare pool occupies one fabric. Reserve checks active **plus**
+spare accelerators against its stated ceiling. Only active accelerators count
+toward useful capacity. For example, eight active nodes and three spare nodes
+with eight accelerators each require room for 88 accelerators. A ceiling of 87
+refuses that plan. The simulator supports up to 1,000,000 active nodes,
+accelerators per node or failure domains per input field and refuses
+unrepresentable costs. These limits apply only to the simulation.
+
 ## Unified Interface (`suite/`)
 - `suite/mcp_vertical_server.py`: Typed MCP JSON-RPC 2.0 stdio server exposing Reserve, Dispatch, and Stack Catalog behind Tool Guard (TPM calls delegate to the Token Factory engine (separate, internal)).
 - `suite/build_vertical_dashboard.py` -> `suite/dashboard/index.html`: Zero-CDN interactive executive dashboard using the approved DIMAGGI star mark (`shared-mark-dark.svg`).
