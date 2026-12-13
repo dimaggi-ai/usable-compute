@@ -46,17 +46,17 @@
   <div class="sub">Maturity: M2 (Verified Offline Contracts) &middot; Evidence: SIMULATED &middot; Schema: fabric-qualification/v1</div>
 </header>
 <main id="main-content">
-  <h2>Bottom-to-Top Coherent Cluster Infrastructure Summary</h2>
+  <h2>SIMULATED · Coherent cluster summary</h2>
   <div id="cards" class="grid"></div>
 </main>
 <footer>DIMAGGI AI &middot; Coherent Clusters Standard (fabric-qualification/v1, 2026-12-10) &middot; Simulated outputs are not production guarantees.</footer>
 <script>
-const D = {"reserve": {"qualification_status": "SIMULATED", "fabric_assumptions_date": "2026-12-10", "fabric_assumptions": {"single_coherent_fabric": true, "scale_out_fabric": "infiniband_ndr", "bw_gbps_per_gpu": 400.0, "oversubscription": "1:1", "congestion_control": "adaptive_routing_cc", "scale_up_domain": "nvlink_nvswitch", "baseline_goodput_ratio": 0.94}, "coherent_nodes": 16, "spare_nodes": 3, "redundancy_scheme": "N+3", "gpus_per_node": 8, "raw_active_gpus": 128, "raw_spare_gpus": 24, "total_raw_gpus": 152, "useful_cluster_gpus": 120.32, "failure_domains": 4, "distinct_domains_used": 3, "max_spares_per_domain": 1, "spare_placement_by_domain": {"fd-1": 1, "fd-2": 1, "fd-3": 1, "fd-4": 0}, "domain_spread_compliant": true, "target_availability_nines": 3.5, "target_availability": 0.99968377, "achieved_availability_simulated": 0.99983617, "raw_price_per_gpu_hr": 3.19, "effective_cost_per_useful_gpu_hr_without_reserve": 3.393617, "effective_cost_per_useful_gpu_hr_with_reserve": 4.02992, "reserve_overhead_per_useful_gpu_hr": 0.636303, "reserve_overhead_pct": 18.75, "ettr_projection": {"qualification": "SIMULATED", "cold_ettr_minutes": 45.0, "hotswap_ettr_minutes": 3.5, "projected_ettr_reduction_pct": 92.22}}, "dispatch": {"evidence_class": "SIMULATED", "assumptions_date": "2026-12-10", "num_requests": 200, "seed": 42, "fleet_capacity": {"assumptions_date": "2026-12-10", "evidence_class": "SIMULATED", "raw_accelerator_count": 56, "useful_coherent_accelerator_capacity": 36.5235, "refused_pod_ids": ["pod-multisite-refused"]}, "dispatch": {"p50_ttft_ms": 48.172, "p99_ttft_ms": 143.304, "kv_cache_hit_rate": 0.97, "slo_pass_rate": 0.98, "goodput_tokens_per_s": 1023.33, "refused_pod_routes": 0}, "round_robin": {"p50_ttft_ms": 105.777, "p99_ttft_ms": 414.524, "kv_cache_hit_rate": 0.79, "slo_pass_rate": 0.615, "goodput_tokens_per_s": 615.62, "refused_pod_routes": 28}, "deltas": {"p50_ttft_reduction_pct": 54.46, "p99_ttft_reduction_pct": 65.43, "kv_cache_hit_rate_gain": 0.18, "slo_pass_rate_gain": 0.365, "goodput_delta_pct": 66.23}}};
+const D = {"reserve": {"qualification_status": "SIMULATED", "fabric_assumptions_date": "2026-12-10", "fabric_assumptions": {"single_coherent_fabric": true, "scale_out_fabric": "infiniband_ndr", "bw_gbps_per_gpu": 400.0, "oversubscription": "1:1", "congestion_control": "adaptive_routing_cc", "scale_up_domain": "nvlink_nvswitch", "baseline_goodput_ratio": 0.94}, "coherent_nodes": 16, "spare_nodes": 3, "redundancy_scheme": "N+3", "gpus_per_node": 8, "raw_active_gpus": 128, "raw_spare_gpus": 24, "total_raw_gpus": 152, "useful_cluster_gpus": 120.32, "failure_domains": 4, "distinct_domains_used": 3, "max_spares_per_domain": 1, "spare_placement_by_domain": {"fd-1": 1, "fd-2": 1, "fd-3": 1, "fd-4": 0}, "domain_spread_compliant": true, "target_availability_nines": 3.5, "target_availability": 0.99968377, "achieved_availability_simulated": 0.99983617, "raw_price_per_gpu_hr": 3.19, "effective_cost_per_useful_gpu_hr_without_reserve": 3.393617021276596, "effective_cost_per_useful_gpu_hr_with_reserve": 4.0299202127659575, "reserve_overhead_per_useful_gpu_hr": 0.6363031914893618, "reserve_overhead_pct": 18.75, "ettr_projection": {"qualification": "SIMULATED", "cold_ettr_minutes": 45.0, "hotswap_ettr_minutes": 3.5, "projected_ettr_reduction_pct": 92.22}}, "dispatch": {"evidence_class": "SIMULATED", "assumptions_date": "2026-12-10", "num_requests": 200, "seed": 42, "fleet_capacity": {"assumptions_date": "2026-12-10", "evidence_class": "SIMULATED", "raw_accelerator_count": 56, "useful_coherent_accelerator_capacity": 36.5235, "refused_pod_ids": ["pod-multisite-refused"]}, "dispatch": {"p50_ttft_ms": 48.172, "p99_ttft_ms": 143.304, "kv_cache_hit_rate": 0.97, "slo_pass_rate": 0.98, "goodput_tokens_per_s": 1023.33, "refused_pod_routes": 0}, "round_robin": {"p50_ttft_ms": 105.777, "p99_ttft_ms": 414.524, "kv_cache_hit_rate": 0.79, "slo_pass_rate": 0.615, "goodput_tokens_per_s": 615.62, "refused_pod_routes": 28}, "deltas": {"p50_ttft_reduction_pct": 54.46, "p99_ttft_reduction_pct": 65.43, "kv_cache_hit_rate_gain": 0.18, "slo_pass_rate_gain": 0.365, "goodput_delta_pct": 66.23}}};
 const cards = [
   {
     title: "L2 · DIMAGGI Reserve (Hot-Swap Pool)",
-    big: `${D.reserve.spare_nodes} Hot Spares / ${D.reserve.coherent_nodes} Nodes`,
-    sub: `Reserve overhead: $${D.reserve.reserve_overhead_per_useful_gpu_hr}/useful GPU-hr · Spread across ${D.reserve.failure_domains} failure domains`
+    big: `${D.reserve.spare_nodes} hot spares · ${D.reserve.coherent_nodes} active nodes`,
+    sub: `Reserve overhead: $${D.reserve.reserve_overhead_per_useful_gpu_hr.toFixed(6)}/useful GPU-hr · Spares in ${D.reserve.distinct_domains_used} of ${D.reserve.failure_domains} failure domains`
   },
   {
     title: "L4 · DIMAGGI Dispatch (KV-Cache + Fabric Router)",
@@ -65,8 +65,8 @@ const cards = [
   },
   {
     title: "L5 · Token Factory (Delegated)",
-    big: the Token Factory engine (separate, internal),
-    sub: `TPM dissection and Lease vs. Own delegate to the Token Factory engine (separate, internal) (one-writer rule).`
+    big: "No estimate in this run",
+    sub: "Use the Token Factory engine (separate, internal) for tokens per minute and lease-versus-own comparisons."
   }
 ];
 const root = document.getElementById('cards');

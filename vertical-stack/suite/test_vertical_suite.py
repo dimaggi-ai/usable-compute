@@ -7,6 +7,8 @@ import datetime as dt
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -168,6 +170,37 @@ class VerticalSuiteTests(unittest.TestCase):
             self.assertIn("DIMAGGI AI", txt)
             self.assertIn("the Token Factory engine (separate, internal)", txt)
             self.assertNotIn("logo.png", txt)
+
+    def test_committed_dashboard_is_reproducible(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            generated = Path(build_vertical_dashboard(os.path.join(td, "index.html")))
+            self.assertEqual(generated.read_bytes(), (_THIS_DIR / "dashboard" / "index.html").read_bytes(),
+                             "regenerate with python3 suite/build_vertical_dashboard.py")
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js needed for the dashboard script smoke test")
+    def test_dashboard_script_renders_simulated_cards(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            generated = Path(build_vertical_dashboard(os.path.join(td, "index.html")))
+            html = generated.read_text(encoding="utf-8")
+        script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+        # Exercise the real script with just the DOM calls used to append cards.
+        harness = """
+const rendered = [];
+const document = {
+  getElementById: id => id === "cards" ? {appendChild: el => rendered.push(el.innerHTML)} : null,
+  createElement: tag => tag === "div" ? {} : null
+};
+"""
+        proc = subprocess.run(["node", "-"], capture_output=True, text=True, timeout=10,
+                              input=harness + script + "console.log(JSON.stringify(rendered))")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cards = json.loads(proc.stdout)
+        self.assertEqual(len(cards), 3)
+        self.assertIn("SIMULATED", html.split("<main", 1)[1].split("</main>", 1)[0])
+        self.assertIn("$0.636303/useful GPU-hr", cards[0])
+        self.assertIn("Spares in 3 of 4 failure domains", cards[0])
+        self.assertIn("p99 TTFT", cards[1])
+        self.assertIn("No estimate in this run", cards[2])
 
     def test_13_f4_refuses_future_dated_provenance_default_utc_today(self) -> None:
         """Regression 13-F4: provenance as_of in the future (2999-01-01) must be refused."""

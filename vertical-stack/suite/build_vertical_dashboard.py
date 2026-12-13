@@ -51,6 +51,7 @@ def build_vertical_dashboard(out_html: str) -> str:
     with open(svg_path, "r", encoding="utf-8") as f:
         star_svg = f.read()
 
+    # Keep the model outputs intact. Only the card formats the price for display.
     data = json.dumps({"reserve": reserve, "dispatch": dispatch})
     html_doc = f"""<!DOCTYPE html>
 <html lang="en">
@@ -80,7 +81,7 @@ def build_vertical_dashboard(out_html: str) -> str:
   <div class="sub">Maturity: M2 (Verified Offline Contracts) &middot; Evidence: SIMULATED &middot; Schema: fabric-qualification/v1</div>
 </header>
 <main id="main-content">
-  <h2>Bottom-to-Top Coherent Cluster Infrastructure Summary</h2>
+  <h2>SIMULATED · Coherent cluster summary</h2>
   <div id="cards" class="grid"></div>
 </main>
 <footer>DIMAGGI AI &middot; Coherent Clusters Standard (fabric-qualification/v1, 2026-12-10) &middot; Simulated outputs are not production guarantees.</footer>
@@ -89,8 +90,8 @@ const D = {data};
 const cards = [
   {{
     title: "L2 · DIMAGGI Reserve (Hot-Swap Pool)",
-    big: `${{D.reserve.spare_nodes}} Hot Spares / ${{D.reserve.coherent_nodes}} Nodes`,
-    sub: `Reserve overhead: $${{D.reserve.reserve_overhead_per_useful_gpu_hr}}/useful GPU-hr · Spread across ${{D.reserve.failure_domains}} failure domains`
+    big: `${{D.reserve.spare_nodes}} hot spares · ${{D.reserve.coherent_nodes}} active nodes`,
+    sub: `Reserve overhead: $${{D.reserve.reserve_overhead_per_useful_gpu_hr.toFixed(6)}}/useful GPU-hr · Spares in ${{D.reserve.distinct_domains_used}} of ${{D.reserve.failure_domains}} failure domains`
   }},
   {{
     title: "L4 · DIMAGGI Dispatch (KV-Cache + Fabric Router)",
@@ -99,8 +100,8 @@ const cards = [
   }},
   {{
     title: "L5 · Token Factory (Delegated)",
-    big: the Token Factory engine (separate, internal),
-    sub: `TPM dissection and Lease vs. Own delegate to the Token Factory engine (separate, internal) (one-writer rule).`
+    big: "No estimate in this run",
+    sub: "Use the Token Factory engine (separate, internal) for tokens per minute and lease-versus-own comparisons."
   }}
 ];
 const root = document.getElementById('cards');
