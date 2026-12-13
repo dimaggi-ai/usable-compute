@@ -117,7 +117,8 @@ containing sibling checkouts of
 [the network model](https://github.com/dimaggi-ai/network-vs-more-gpus/tree/59b1d716343d537f26d2ef9a2308e6374bb02e8b)
 and [the reliability model](https://github.com/dimaggi-ai/reliability-economics/tree/16ff30c8c1ca93028964d4eaeca9514ccf03ce11).
 Keep their original directory names and use an environment with their Python dependencies.
-The tests replay into temporary directories and compare the frozen JSON.
+The tests reconstruct v1 from a fresh v2 replay and compare every byte
+of the frozen JSON.
 Without external fixtures the affected checks report a skip. A skipped run
 does not establish joined compatibility.
 
@@ -128,8 +129,16 @@ export DIMAGGI_INFRA_REPOS_BASE=/path/to/siblings
 for suite in measurement-kit decision-fabric-bridge cluster-qual-app calibration; do
   python3 -m unittest discover -s "$suite" -v || exit 1
 done
+replay_dir=$(mktemp -d)
+python3 calibration/run_calibration.py --out-dir "$replay_dir"
 python3 calibration/row_match.py "$DIMAGGI_INFRA_REPOS_BASE/network-vs-more-gpus"
 ```
+
+[S] The [unit erratum](calibration/UNIT-ERRATUM.md) corrects the two network
+diagnostics. V1 called accelerator-seconds `productive_fraction`. V2 divides
+productive accelerator-seconds by total paid accelerator-seconds. The CLI
+prints v2 JSON. The optional `--out-dir` also writes `calibration_report.v2.json`
+and `CALIBRATION.v2.md` without replacing either historical report.
 
 [S] The [original calibration](calibration/calibration_report.json) failed.
 Its historical summary label is not an evidence grade. Predictions are simulated.
