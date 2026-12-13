@@ -18,6 +18,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -190,6 +191,25 @@ def _minimum_spares(nodes: int, minimum: int, target: float) -> tuple[int, float
     return high, achieved
 
 
+def _reserve_costs(raw_price: float, goodput: float, nodes: int, spares: int) -> tuple[float, ...]:
+    """Price per useful GPU-hour without forming the much larger fleet bill."""
+    # The GPU count per node cancels. Use the supplied goodput, before rounding
+    # it for display. Convert each ratio only once, at its final magnitude.
+    unit = Fraction(raw_price) / Fraction(goodput)
+    extra = unit * spares / nodes
+    error = "raw_price_per_gpu_hr yields an unrepresentable reserve cost"
+    try:
+        costs = (raw_price, float(unit), float(unit + extra), float(extra))
+    except OverflowError as exc:
+        raise ValueError(error) from exc
+    if any(not math.isfinite(value) or value <= 0 for value in costs):
+        raise ValueError(error)
+    # Preserve small positive unit prices when six decimals would hide them.
+    if min(costs) < 1e-6:
+        return costs
+    return tuple(round(value, 6) for value in costs)
+
+
 def size_hotswap_pool(
     coherent_nodes: int,
     gpus_per_node: int,
@@ -253,13 +273,8 @@ def size_hotswap_pool(
     baseline_goodput = float(fabric_spec["baseline_goodput_ratio"])
     useful_cluster_gpus = round(raw_active_gpus * baseline_goodput, 4)
 
-    cost_per_useful_without_reserve = raw_price / baseline_goodput
-    total_hourly_raw_cost_with_reserve = total_raw_gpus * raw_price
-    cost_per_useful_with_reserve = total_hourly_raw_cost_with_reserve / useful_cluster_gpus
-    if not math.isfinite(cost_per_useful_with_reserve):
-        raise ValueError("raw_price_per_gpu_hr yields an unrepresentable reserve cost")
-    reserve_overhead_per_useful_gpu_hr = (
-        cost_per_useful_with_reserve - cost_per_useful_without_reserve
+    price, without_reserve, with_reserve, overhead = _reserve_costs(
+        raw_price, baseline_goodput, nodes, spare_nodes
     )
     reserve_overhead_pct = (spare_nodes / nodes) * 100.0
 
@@ -308,16 +323,10 @@ def size_hotswap_pool(
         "target_availability_nines": nines,
         "target_availability": round(target_availability, 8),
         "achieved_availability_simulated": round(achieved_availability, 8),
-        "raw_price_per_gpu_hr": round(raw_price, 6),
-        "effective_cost_per_useful_gpu_hr_without_reserve": round(
-            cost_per_useful_without_reserve, 6
-        ),
-        "effective_cost_per_useful_gpu_hr_with_reserve": round(
-            cost_per_useful_with_reserve, 6
-        ),
-        "reserve_overhead_per_useful_gpu_hr": round(
-            reserve_overhead_per_useful_gpu_hr, 6
-        ),
+        "raw_price_per_gpu_hr": price,
+        "effective_cost_per_useful_gpu_hr_without_reserve": without_reserve,
+        "effective_cost_per_useful_gpu_hr_with_reserve": with_reserve,
+        "reserve_overhead_per_useful_gpu_hr": overhead,
         "reserve_overhead_pct": round(reserve_overhead_pct, 4),
         "ettr_projection": {
             "qualification": "SIMULATED",

@@ -39,6 +39,31 @@ def _roce_profile() -> dict:
 
 
 class TestDimaggiReserve(unittest.TestCase):
+    def test_cost_range_refusal_and_recovery(self) -> None:
+        inputs = dict(
+            coherent_nodes=8, gpus_per_node=8, target_availability_nines=4,
+            failure_domains=4, single_coherent_fabric=True,
+            scale_out_fabric="infiniband_ndr", fabric_profile=_ndr_profile(),
+        )
+        # Eight nodes with three spares. Prices are per useful GPU-hour.
+        for price in (sys.float_info.max, 1.5e308, math.ulp(0.0)):
+            with self.subTest(price=price), self.assertRaisesRegex(ValueError, "raw_price_per_gpu_hr"):
+                size_hotswap_pool(**inputs, raw_price_per_gpu_hr=price)
+        for price in (1e308, 1.2e308, 1e-310, 1e-8, 3.5):
+            with self.subTest(price=price):
+                plan = size_hotswap_pool(**inputs, raw_price_per_gpu_hr=price)
+                self.assertEqual(plan["total_raw_gpus"], 88)
+                self.assertEqual(plan["qualification_status"], "SIMULATED")
+                self.assertEqual(plan["raw_price_per_gpu_hr"], price)
+                json.dumps(plan, allow_nan=False)
+                for key, factor in (("effective_cost_per_useful_gpu_hr_without_reserve", 1),
+                                    ("effective_cost_per_useful_gpu_hr_with_reserve", 11/8),
+                                    ("reserve_overhead_per_useful_gpu_hr", 3/8)):
+                    expected = price / 0.94 * factor
+                    self.assertGreater(plan[key], 0)
+                    atol = 5e-7 if price == 3.5 else 0.0
+                    self.assertTrue(math.isclose(plan[key], expected, rel_tol=1e-12, abs_tol=atol))
+
     def test_normal_hotswap_cutover_reaches_complete(self) -> None:
         sm = HotSwapStateMachine(cluster_id="cluster-ib-01")
         result = sm.execute_cutover(

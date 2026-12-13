@@ -130,6 +130,22 @@ class VerticalSuiteTests(unittest.TestCase):
         self.assertEqual(payload["total_raw_gpus"], 88)
         self.assertEqual(payload, size_hotswap_pool(**args))
 
+    def test_reserve_mcp_withholds_capacity_on_cost_range_errors(self) -> None:
+        req = self._reserve_request()
+        args = req["params"]["arguments"]
+        for price in (1.5e308, sys.float_info.max, 5e-324):
+            self._assert_reserve_refused({**args, "raw_price_per_gpu_hr": price})
+        for price in (1e308, 1e-310, 3.5):
+            args["raw_price_per_gpu_hr"] = price
+            self._assert_reserve_refused({**args, "fabric_profile": make_reference_fabric_profile(max_accelerators=87)})
+            reply = handle_rpc(req)["result"]
+            self.assertIs(reply["isError"], False)
+            payload = json.loads(reply["content"][0]["text"])
+            self.assertEqual(payload, size_hotswap_pool(**args))
+            self.assertEqual(payload["total_raw_gpus"], 88)
+            self.assertGreater(payload["reserve_overhead_per_useful_gpu_hr"], 0)
+            json.dumps(payload, allow_nan=False)
+
     def test_reserve_mcp_recovers_after_malformed_stdio(self) -> None:
         req = self._reserve_request()
         good = json.dumps(req)
