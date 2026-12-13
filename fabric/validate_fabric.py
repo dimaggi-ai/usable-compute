@@ -27,7 +27,8 @@ It handles two document kinds:
 
 Usage:
   validate_fabric.py [--profiles DIR] [--as-of YYYY-MM-DD] DOC.json [DOC.json ...]
-Exit 0 when every document is valid, 1 otherwise; prints a JSON report.
+Exit 0 when every input is readable and every document is valid, 1 otherwise.
+Prints a JSON report.
 """
 from __future__ import annotations
 
@@ -207,7 +208,7 @@ def _check_evidence(doc):
     """A caller cannot raise a claim's evidence class by naming it: measured classes need a receipt."""
     ev = doc.get("evidence_class", "SIMULATED")
     if not isinstance(ev, str) or ev not in EVIDENCE_CLASSES:
-        return [f"evidence_class: {ev!r} is not one of {EVIDENCE_CLASSES}; production qualification "
+        return [f"evidence_class: must be a string in {EVIDENCE_CLASSES}; production qualification "
                 "cannot be granted by a schema validator"]
     if ev in NEEDS_RECEIPT:
         r = doc.get("measurement_receipt")
@@ -469,14 +470,37 @@ def validate_claim(doc, profiles):
     return errors
 
 
+def _read_files(paths, report):
+    """Yield decoded documents. Only CLI batches collect errors and continue."""
+    for path in paths:
+        try:
+            doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError) as exc:
+            if report is None:
+                raise
+            report[str(path)] = [f"unreadable: {str(exc)[:240]}"]
+            continue
+        yield path, doc
+
+
+def _load_profiles(directory, report):
+    if not directory:
+        return {}
+    if report is None:
+        paths = sorted(Path(directory).glob("*.json"))
+    else:
+        # glob can silently omit an unreadable directory. The CLI must report it.
+        try:
+            paths = sorted(p for p in Path(directory).iterdir() if p.match("*.json"))
+        except OSError as exc:
+            report[str(directory)] = [f"unreadable: {str(exc)[:240]}"]
+            return {}
+    return {doc["id"]: doc for _, doc in _read_files(paths, report) if not validate_profile(doc)}
+
+
 def load_profiles(directory):
-    out = {}
-    if directory:
-        for p in sorted(Path(directory).glob("*.json")):
-            doc = json.loads(p.read_text())
-            if not validate_profile(doc):
-                out[doc["id"]] = doc
-    return out
+    """Index valid profiles. File read and decoding errors propagate to the caller."""
+    return _load_profiles(directory, None)
 
 
 def validate_document(doc, profiles):
@@ -505,17 +529,14 @@ def main(argv=None):
 
 
 def _validate_files(args):
-    profiles = load_profiles(args.profiles)
     report = {}
-    for d in args.documents:
-        try:
-            doc = json.loads(Path(d).read_text())
-        except (OSError, ValueError) as exc:
-            report[d] = [f"unreadable: {exc}"]
-            continue
-        report[d] = validate_document(doc, profiles)
-    ok = all(not e for e in report.values())
-    print(json.dumps({"schema": SCHEMA, "passed": ok, "errors": {k: v for k, v in report.items() if v}}, indent=2))
+    profiles = _load_profiles(args.profiles, report)
+    for path, doc in _read_files(args.documents, report):
+        errors = validate_document(doc, profiles)
+        if errors:
+            report.setdefault(str(path), errors)
+    ok = not report
+    print(json.dumps({"schema": SCHEMA, "passed": ok, "errors": report}, indent=2))
     return 0 if ok else 1
 
 

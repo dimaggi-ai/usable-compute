@@ -196,7 +196,9 @@ class Claims(unittest.TestCase):
         try:
             vf.REFERENCE_DATE = future
             with self.subTest(path="library"):
-                self.assertTrue(vf.validate_profile(doc))
+                expected = [f"provenance[{path}].as_of: must be an ISO date, not after the reference date"
+                            for path in doc["provenance"]]
+                self.assertCountEqual(vf.validate_profile(doc), expected)
         finally:
             vf.REFERENCE_DATE = None
         with tempfile.TemporaryDirectory() as tmp:
@@ -323,6 +325,16 @@ class Task143Findings(unittest.TestCase):
         cap = {"value": 1, "unit": "GPU-h", "measure": "useful_accelerator_hours", "horizon_hours": 10 ** 400}
         self.assertTrue(any("horizon_hours" in e for e in vf.validate_claim(claim(useful_capacity=cap), self.profiles)))
 
+    def test_f12_oversized_evidence_is_refused_without_formatting_it(self):
+        huge = 10 ** 5000
+        for value in (huge, [huge], {"nested": huge}, None, "x" * 5000):
+            with self.subTest(value_type=type(value)):
+                errors = vf.validate_claim(claim(evidence_class=value), self.profiles)
+                self.assertEqual(len(errors), 1)
+                self.assertTrue(errors[0].startswith("evidence_class: must be a string in "), errors)
+                self.assertLess(len(errors[0]), 256)
+        self.assertEqual(vf.validate_claim(claim(evidence_class="SIMULATED"), self.profiles), [])
+
     def test_f12_cli_turns_huge_numbers_into_a_refusal(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
@@ -356,6 +368,78 @@ class Task143Findings(unittest.TestCase):
                     self.assertFalse(result["passed"])
                     self.assertEqual(list(result["errors"]), [str(bad)])
                     self.assertTrue(result["errors"][str(bad)][0].startswith(reason), result)
+
+
+class FileReads(unittest.TestCase):
+    def run_cli(self, directory, *documents, passed=False):
+        cli = [sys.executable, "-X", "int_max_str_digits=4300", str(ROOT / "fabric" / "validate_fabric.py"),
+               "--profiles", str(directory), *map(str, documents)]
+        run = subprocess.run(cli, capture_output=True, text=True, timeout=15)
+        self.assertEqual(run.stderr, "")
+        self.assertEqual(run.returncode, 0 if passed else 1, run.stdout)
+        report = json.loads(run.stdout)
+        self.assertEqual(report["schema"], vf.SCHEMA)
+        self.assertIs(report["passed"], passed)
+        return report["errors"]
+
+    def test_cli_reports_each_unreadable_file_and_checks_the_rest(self):
+        # Deep enough to reach the JSON decoder's recursion limit on CPython 3.11–3.14.
+        depth = 250_000
+        cases = {"broken": b"{", "encoding": b"\xff", "number": b"1" + b"0" * 5000,
+                 "nested": b"[" * depth + b"]" * depth, "directory": None}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profiles = root / "profiles"
+            profiles.mkdir()
+            unreadable = []
+            documents = []
+            for directory in (profiles, root):
+                for name, data in cases.items():
+                    path = directory / (name + ".json")
+                    if data is None:
+                        path.mkdir()
+                    else:
+                        path.write_bytes(data)
+                    unreadable.append(str(path))
+                    if directory == root:
+                        documents.append(path)
+            (profiles / "valid.json").write_text(json.dumps(profile()), encoding="utf-8")
+            good, bad = root / "good.json", root / "bad.json"
+            good.write_text(json.dumps(claim()), encoding="utf-8")
+            bad.write_text(json.dumps(claim(fabric="unknown")), encoding="utf-8")
+            errors = self.run_cli(profiles, *documents, profiles / "broken.json", good, bad)
+            self.assertEqual(errors.pop(str(bad)), ["fabric: profile 'unknown' not found"])
+            self.assertCountEqual(errors, unreadable)
+            for path in unreadable:
+                with self.subTest(path=path):
+                    self.assertEqual(len(errors[path]), 1)
+                    self.assertTrue(errors[path][0].startswith("unreadable: "), errors[path])
+                    self.assertLess(len(errors[path][0]), 256)
+
+    def test_profile_read_error_is_reported_even_if_unused_then_recovers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            good = directory / "valid.json"
+            good.write_text(json.dumps(profile()), encoding="utf-8")
+            path = directory / "second.json"
+            path.write_bytes(b"{")
+            with self.assertRaises(json.JSONDecodeError):
+                vf.load_profiles(directory)
+            errors = self.run_cli(directory, good)
+            self.assertEqual(list(errors), [str(path)])
+            self.assertTrue(errors[str(path)][0].startswith("unreadable: "), errors)
+            other = profile("hgx-h100-8gpu-400g-roce")
+            path.write_text(json.dumps(other), encoding="utf-8")
+            self.assertEqual(vf.load_profiles(directory)[other["id"]], other)
+            self.assertEqual(self.run_cli(directory, good, path, passed=True), {})
+
+    def test_unreadable_profile_directory_is_reported_by_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "absent"
+            self.assertEqual(vf.load_profiles(missing), {})
+            errors = self.run_cli(missing, PROFILES[0])
+            self.assertEqual(list(errors), [str(missing)])
+            self.assertTrue(errors[str(missing)][0].startswith("unreadable: "), errors)
 
 
 # fabric-qualification/v1 workload contract, version 1 (dimaggi-cto decision on internal tracker #150).

@@ -13,7 +13,7 @@ A multi-site inventory is never one fabric. Tracker: internal tracker #143.
 | Path | What it is |
 |---|---|
 | `fabric-qualification.v1.schema.json` | Documentation schema for `profile` and `claim` documents |
-| `validate_fabric.py` | Normative stdlib validator. Exit 0 if every document is valid, 1 otherwise |
+| `validate_fabric.py` | Normative stdlib validator. Exit 0 if all inputs are readable and every requested document is valid, 1 otherwise |
 | `profiles/*.json` | Dated fabric profiles: HGX H100 400G RoCE, GB300 NVL72 800G, Vera Rubin NVL72 1.6T |
 | `examples/claim-*.json` | A qualified capacity claim, a qualified workload claim, and one claim the validator must reject |
 | `conformance/workload_requirements.json` | The workload contract's 22-row case table (version 1). Every implementation must pass it |
@@ -24,6 +24,10 @@ A multi-site inventory is never one fabric. Tracker: internal tracker #143.
 python3 fabric/validate_fabric.py fabric/profiles/*.json fabric/examples/claim-qualified.json fabric/examples/claim-workload-qualified.json
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
+
+The CLI reads UTF-8 JSON. If it cannot list the `--profiles` directory or read or decode a profile or document, it records `unreadable:` under that path in the JSON report's `errors` object. This includes numbers and nesting beyond the JSON decoder's limits. The CLI still checks the remaining documents against the valid profiles it loaded. Correct the reported inputs and rerun the same command.
+
+Library callers of `load_profiles(directory)` receive only valid profiles. File read and decoding exceptions propagate to the caller. For a decoded claim, `validate_claim` returns an `evidence_class:` error for values outside the allowed strings without rendering the supplied value.
 
 ## Rules the validator enforces
 
