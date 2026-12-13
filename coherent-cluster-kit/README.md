@@ -30,12 +30,21 @@ a degraded simulation requires explicitly setting `allow_degraded=True`.
 ## Check the shared v1 contract
 
 [S] Point `PYTHONPATH` to the root of a reviewed checkout containing
-[the public v1 validator](https://github.com/dimaggi-ai/usable-compute/tree/52640c43905b853aa31ac9d21f6b6d7f8204cc77/fabric).
+[the public v1 validator](https://github.com/dimaggi-ai/usable-compute/tree/f9b889835ff53937af09b2f17cb0f3650726b25c/fabric).
 The kit routes unchanged v1 documents to that validator, including the
 workload requirements and site checks. Missing code or profiles fail closed.
 `CONTRACT_VALID` means only that the contract passed. A v1 document lacks
 the kit scenario inputs for pricing and export. The internal v1.1 scenario
 format has no authority to change public v1 semantics.
+
+[S] The [offline adapter](measurement-kit/fabric_validator.py) preserves a
+v1 claim's `ASSUMPTION`, `scenario` or `SIMULATED` label. It checks
+inline, per-site and referenced profile metadata for observation claims and
+receipts. An earlier reference date also bounds profile source dates. Supplying
+a fixture directory for v1 triggers refusal because the v1 contract has no
+kit logs to verify. An offline v1.1 scenario must list nonblank limitations.
+Its congestion ratio must be in [0, 1] when present. A single node still needs
+a declared qualifying scale-out fabric with positive bandwidth.
 
 ```sh
 export PYTHONPATH=/path/to/reviewed-v1-checkout
@@ -57,6 +66,14 @@ in an attribute name. The preview describes one domain per claim. Its selectors
 assume the driver exposes the stated attributes. [J] Validate those assumptions,
 the CEL expressions and actual scheduling separately in an isolated API server.
 No workload, queue or live admission is configured here.
+
+[S] The [preview exporter](decision-fabric-bridge/k8s_dra_kueue_export.py)
+has a driver and domain label mapping only for the H100 NVLink fixture.
+Generic simulated NVLink inputs require a matching
+`dimaggi.ai/acceleratorModel` attribute and a generic scale-up domain label. Other interconnects have no verified preview mapping,
+so export refuses without affecting the separate simulation result.
+The local fixture schema test runs with `jsonschema` alone. Testing upstream
+manifests requires both pinned schema files and PyYAML.
 
 [S] For historical replay, set `DIMAGGI_INFRA_REPOS_BASE` to the directory
 containing sibling checkouts of

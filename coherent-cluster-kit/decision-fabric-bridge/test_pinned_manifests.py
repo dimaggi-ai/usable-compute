@@ -1,5 +1,6 @@
 """Strict structural tests using the pinned upstream schemas. No API server required."""
 import hashlib
+import importlib.util
 import json
 import os
 import sys
@@ -32,9 +33,9 @@ def _strict(node):
             _strict(child)
 
 
-@unittest.skipUnless(os.getenv("K8S_DRA_SCHEMA") or os.getenv("KUEUE_TOPOLOGY_CRD"),
-                     "set both pinned schema paths for the strict manifest tests")
 class PinnedManifestTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("K8S_DRA_SCHEMA") and os.getenv("KUEUE_TOPOLOGY_CRD"),
+                         "set both pinned schema paths for the strict manifest tests")
     def test_parsed_dra_and_topology(self):
         import jsonschema
         import yaml
@@ -70,11 +71,22 @@ class PinnedManifestTests(unittest.TestCase):
         self.assertEqual(set(req), {"name", "exactly"})
         self.assertEqual(req["exactly"], {"allocationMode": "ExactCount", "count": 8,
                                          "deviceClassName": device["metadata"]["name"]})
+        q["cluster_identity"]["accelerator_model"] = 'synthetic "device"'
+        generic_topology, generic_device, generic_template = yaml.safe_load_all(export_k8s_manifests(q))
+        jsonschema.Draft4Validator(schema).validate(generic_topology)
+        for obj in (generic_device, generic_template):
+            jsonschema.Draft4Validator({
+                "components": dra["components"],
+                "$ref": "#/components/schemas/io.k8s.api.resource.v1." + obj["kind"],
+            }).validate(obj)
+        expression = generic_device["spec"]["selectors"][0]["cel"]["expression"]
+        self.assertNotIn("gpu.nvidia.com", expression)
+        self.assertIn("acceleratorModel == " + json.dumps(q["cluster_identity"]["accelerator_model"]), expression)
         req.update(req.pop("exactly"))
         with self.assertRaises(jsonschema.ValidationError):
             check.validate(template)
 
-
+    @unittest.skipUnless(importlib.util.find_spec("jsonschema"), "local schema checks need jsonschema")
     def test_fixture_schema_and_refusal_reports(self):
         import jsonschema
 
@@ -86,5 +98,8 @@ class PinnedManifestTests(unittest.TestCase):
             for scenario in DRY_RUN_SCENARIOS:
                 claim = run_dry_run(scenario, Path(td) / scenario)
                 validator.validate(claim)
-                with self.assertRaises(jsonschema.ValidationError):
-                    validator.validate(dict(claim, evidence_class="MEASURED"))
+                for update in ({"evidence_class": "MEASURED"}, {"not_measured": [" "]},
+                               {"not_measured": []}, {"measurement_level": "live_production_gold"},
+                               {"scale_out": dict(claim["scale_out"], rdma_congestion_ratio=5.0)}):
+                    with self.subTest(update=update), self.assertRaises(jsonschema.ValidationError):
+                        validator.validate(dict(claim, **update))

@@ -83,22 +83,73 @@ def _fixture_errors(claim, log_dir):
     return errors
 
 
-def _canonical_v1(claim):
+_V1_OFFLINE = ("ASSUMPTION", "scenario", "SIMULATED")
+_V1_PROFILE_BASIS = "vendor-spec and scenario assumptions (see provenance basis)"
+
+
+def _offline_errors(document, *, canonical=False, reference_date=None):
+    """Check inline metadata, including site profiles. Never trust a nested receipt."""
+    pending = [document]
+    seen = set()
+    while pending:
+        block = pending.pop()
+        if not isinstance(block, (dict, list)) or id(block) in seen:
+            continue
+        seen.add(id(block))
+        if isinstance(block, list):
+            pending.extend(block)
+            continue
+        if "measurement_receipt" in block or block.get("ok_for_admission", False) is not False:
+            return ["offline simulation cannot verify observations or authorize admission"]
+        allowed = _V1_OFFLINE if canonical else ("SIMULATED",)
+        if canonical and block.get("kind") == "profile":
+            allowed += (_V1_PROFILE_BASIS,)
+        if "evidence_class" in block and block["evidence_class"] not in allowed:
+            return ["unsupported evidence class in offline scenario or nested profile"]
+        if canonical and "as_of" in block and not _valid_date(block["as_of"], reference_date):
+            return ["canonical source date invalid or later than the UTC reference"]
+        pending.extend(block.values())
+    return []
+
+
+def _canonical_v1(claim, log_dir, reference_date):
     """Validate the original v1 document. Never infer missing kit telemetry or pricing."""
-    if {"schema_version", "capacity_summary", "cluster_identity", "measurement_receipt"} & claim.keys() or claim.get("kind") != "claim":
+    if {"schema_version", "capacity_summary", "cluster_identity"} & claim.keys() or claim.get("kind") != "claim":
         return ValidationResult("REFUSED", ["mixed or unsupported claim schema"])
-    if claim.get("evidence_class", "SIMULATED") not in ("ASSUMPTION", "scenario", "SIMULATED"):
+    label = claim.get("evidence_class", "SIMULATED")
+    if label not in _V1_OFFLINE:
         return ValidationResult("REFUSED", ["observation verification unavailable in this offline kit"])
+
+    def refuse(errors):
+        return ValidationResult("REFUSED", errors, evidence_class=label)
+
+    if log_dir is not None:
+        return refuse(["canonical v1 has no kit fixture logs to verify"])
+    if reference_date is not None and type(reference_date) is not dt.date:
+        return refuse(["reference_date must be a calendar date"])
+    errors = _offline_errors(claim, canonical=True, reference_date=reference_date)
+    if errors:
+        return refuse(errors)
     try:
         from fabric import validate_fabric as shared
 
         profiles = shared.load_profiles(Path(shared.__file__).parent / "profiles")
         errors = shared.validate_claim(claim, profiles)
-    except (ImportError, OSError, ValueError, TypeError, AttributeError, OverflowError):
-        return ValidationResult("REFUSED", ["canonical v1 validator or profiles unavailable or invalid"])
-    if errors:
-        return ValidationResult("REFUSED", errors)
-    return ValidationResult("CONTRACT_VALID", ["v1 contract only, no kit telemetry, pricing or admission"])
+        if errors:
+            return refuse(errors)
+        # Only inspect referenced profiles. Do not change the validator's global
+        # cutoff or reject a valid claim because an unrelated profile is newer.
+        sites = [claim] if claim["single_fabric"] else claim["site_claims"]
+        for site in sites:
+            ref = site["fabric"]
+            if isinstance(ref, str):
+                errors = _offline_errors(profiles[ref], canonical=True, reference_date=reference_date)
+                if errors:
+                    return refuse(errors)
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
+        return refuse(["canonical v1 validator or profiles unavailable or invalid"])
+    return ValidationResult("CONTRACT_VALID", ["v1 contract only, no kit telemetry, pricing or admission"],
+                            evidence_class=label)
 
 
 def _valid_date(raw, reference_date):
@@ -126,13 +177,19 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
     if "schema" in claim:
         if claim.get("schema") != "fabric-qualification/v1":
             return ValidationResult("REFUSED", ["unsupported public schema"])
-        return _canonical_v1(claim)
-    if not isinstance(claim.get("not_measured"), list) or not claim["not_measured"]:
-        refusals.append("missing simulation limitations in not_measured")
+        return _canonical_v1(claim, log_dir, reference_date)
+    limitations = claim.get("not_measured")
+    if (not isinstance(limitations, list) or not limitations
+            or any(not isinstance(note, str) or not note.strip() for note in limitations)):
+        refusals.append("not_measured must list nonblank simulation limitations")
+    if "measurement_level" in claim and claim["measurement_level"] not in (
+            "none", "level1_single_leaf", "level2_multi_leaf"):
+        refusals.append("unsupported measurement_level")
     if claim.get("schema_version") != "fabric-qualification/v1.1":
         refusals.append("unsupported internal schema_version")
-    if claim.get("evidence_class") != "SIMULATED" or "measurement_receipt" in claim:
-        refusals.append("only SIMULATED scenarios are supported. No trusted observation importer is installed")
+    if "evidence_class" not in claim:
+        refusals.append("missing SIMULATED evidence_class")
+    refusals.extend(_offline_errors(claim))
     if not _valid_date(claim.get("as_of_date"), reference_date):
         refusals.append("as_of_date must be a real YYYY-MM-DD scenario date no later than the UTC reference")
     if not isinstance(claim.get("claim_id"), str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{3,127}", claim["claim_id"]):
@@ -192,12 +249,15 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
     else:
         so_type = so.get("fabric_type")
         is_multi_node = isinstance(node_count, int) and node_count > 1
-        if not isinstance(so_type, str) or (is_multi_node and so_type not in QUALIFYING_SCALE_OUT):
-            refusals.append(
-                f"multi-node cluster ({node_count} nodes) has no qualifying scale-out fabric: {so_type!r}"
-            )
-        min_so_bw = 100.0 if is_multi_node else 0.0
-        refusals.extend(_check_finite_number(so.get("bw_gbps_per_accel"), "scale_out.bw_gbps_per_accel", min_so_bw))
+        if not isinstance(so_type, str) or so_type not in QUALIFYING_SCALE_OUT:
+            if is_multi_node:
+                refusals.append(f"multi-node cluster ({node_count} nodes) has no qualifying scale-out fabric: {so_type!r}")
+            else:
+                refusals.append(f"no qualifying scale_out.fabric_type: {so_type!r}")
+        bw = so.get("bw_gbps_per_accel")
+        refusals.extend(_check_finite_number(bw, "scale_out.bw_gbps_per_accel", 100.0 if is_multi_node else 0.0))
+        if not is_multi_node and bw == 0:
+            refusals.append("scale_out.bw_gbps_per_accel must be positive")
         refusals.extend(_check_finite_number(so.get("oversubscription_ratio"), "scale_out.oversubscription_ratio", 1.0))
         if any(not isinstance(so.get(k), str) or not so[k].strip() for k in ("topology", "congestion_control")):
             refusals.append("scale_out.topology and scale_out.congestion_control must be declared")
@@ -208,8 +268,12 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
             refusals.extend(_check_finite_number(so.get("measured_bisection_busbw_gbps"), "scale_out.measured_bisection_busbw_gbps", 0.0))
         cong = so.get("rdma_congestion_ratio")
         if cong is not None:
-            refusals.extend(_check_finite_number(cong, "scale_out.rdma_congestion_ratio", 0.0))
-            if not _check_finite_number(cong, "congestion") and cong > 0.10:
+            errors = _check_finite_number(cong, "scale_out.rdma_congestion_ratio")
+            if errors:
+                refusals.extend(errors)
+            elif cong > 1:
+                refusals.append("scale_out.rdma_congestion_ratio cannot exceed 1")
+            elif cong > 0.10:
                 degradations.append(
                     f"severe scale-out RDMA congestion/pause ratio ({cong:.1%} > 10% threshold)"
                 )
@@ -296,9 +360,13 @@ def main() -> int:
     ap.add_argument("--log-dir", default=None, help="Directory containing raw logs for SHA-256 verification")
     args = ap.parse_args()
 
-    with open(args.claim_json, "r", encoding="utf-8") as f:
-        claim = json.load(f)
-    res = validate_claim(claim, log_dir=args.log_dir)
+    try:
+        with open(args.claim_json, "r", encoding="utf-8") as f:
+            claim = json.load(f)
+    except (OSError, ValueError, RecursionError):
+        res = ValidationResult("REFUSED", ["cannot read claim as JSON"])
+    else:
+        res = validate_claim(claim, log_dir=args.log_dir)
     print(json.dumps(vars(res) | {"ok_for_admission": res.ok_for_admission}, indent=2))
     return 0 if res.status in ("QUALIFIED", "CONTRACT_VALID") else (2 if res.status == "DEGRADED" else 1)
 

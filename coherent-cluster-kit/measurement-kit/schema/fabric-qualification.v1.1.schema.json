@@ -63,7 +63,7 @@
         "congestion_control": { "type": "string", "minLength": 1 },
         "failure_domains": { "type": "integer", "minimum": 1 },
         "measured_bisection_busbw_gbps": { "type": ["number", "null"], "minimum": 0 },
-        "rdma_congestion_ratio": { "type": ["number", "null"], "minimum": 0 }
+        "rdma_congestion_ratio": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
       }
     },
     "checkpoint_storage": {
@@ -105,7 +105,8 @@
     },
     "not_measured": {
       "type": "array",
-      "items": { "type": "string" }
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "\\S" }
     },
     "verdict": {
       "type": "object",

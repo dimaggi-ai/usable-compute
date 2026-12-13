@@ -9,6 +9,7 @@ Refuses to emit manifests for REFUSED or DEGRADED claims.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -43,6 +44,19 @@ def export_k8s_manifests(claim: dict[str, Any], namespace: str = "ai-training", 
         # Kubernetes 1.34 AllocationResultsMaxSize. Splitting across claims
         # needs a separate locality policy and cannot be inferred here.
         raise ValueError("a single DRA claim cannot allocate more than 32 devices")
+    if su["interconnect"] != "nvlink_nvswitch":
+        raise ValueError("DRA preview has no verified mapping for this scale-up interconnect")
+    # Keep the H100 example's driver selector. Other simulated NVLink inputs
+    # rely exclusively on declared attributes, without inferring a driver.
+    h100 = ci["accelerator_model"] == "H100-SXM5-80GB"
+    domain_label = "nvlink-domain" if h100 else "scale-up-domain"
+    if h100:
+        selector = 'device.driver == "gpu.nvidia.com"'
+    else:
+        # Keep the requested model constraint when there is no driver mapping.
+        model = json.dumps(ci["accelerator_model"])
+        selector = ('"acceleratorModel" in device.attributes["dimaggi.ai"] && '
+                    f'device.attributes["dimaggi.ai"].acceleratorModel == {model}')
     if so["fabric_type"] not in QUALIFYING_SCALE_OUT:
         raise ValueError("unsupported fabric_type for DRA")
     annotations = f"""  annotations:
@@ -63,7 +77,7 @@ spec:
   levels:
     - nodeLabel: "dimaggi.ai/fabric-site"
     - nodeLabel: "dimaggi.ai/scale-out-leaf"
-    - nodeLabel: "dimaggi.ai/nvlink-domain"
+    - nodeLabel: "dimaggi.ai/{domain_label}"
     - nodeLabel: "kubernetes.io/hostname"
 ---
 apiVersion: resource.k8s.io/v1
@@ -75,7 +89,8 @@ spec:
   selectors:
     - cel:
         expression: >-
-          device.driver == "gpu.nvidia.com" &&
+          "dimaggi.ai" in device.attributes &&
+          {selector} &&
           device.attributes["dimaggi.ai"].fabricType == "{so['fabric_type']}" &&
           device.attributes["dimaggi.ai"].scaleUp == "{su['interconnect']}" &&
           device.attributes["dimaggi.ai"].railAffinityVerified == true

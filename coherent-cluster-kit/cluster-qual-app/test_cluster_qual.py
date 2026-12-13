@@ -46,6 +46,17 @@ class ClusterQualProductTests(unittest.TestCase):
             self.assertTrue(p_bad["result"]["isError"])
             self.assertIn("REFUSED", p_bad["result"]["content"][0]["text"])
 
+    def test_malformed_tool_requests_refuse_then_recover(self):
+        self.assertEqual(handle_rpc([])["error"]["code"], -32600)
+        for value in (None, False, 0, [], [1, 2], "bad"):
+            for params in (value, {"name": "qualify_fabric", "arguments": value}):
+                with self.subTest(params=params):
+                    response = handle_rpc({"id": 7, "method": "tools/call", "params": params})
+                    self.assertEqual(response["id"], 7)
+                    self.assertEqual(response["error"]["code"], -32602)
+                    self.assertNotIn("result", response)
+        self.assertIn("result", handle_rpc({"id": 8, "method": "tools/list"}))
+
     def test_dashboard_generation_and_brand_compliance(self):
         with tempfile.TemporaryDirectory() as td:
             out = build_dashboard(os.path.join(td, "index.html"))

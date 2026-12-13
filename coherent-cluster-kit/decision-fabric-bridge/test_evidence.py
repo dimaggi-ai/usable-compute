@@ -123,6 +123,83 @@ class EvidenceTests(unittest.TestCase):
         doc["workload_requirements"]["min_checkpoint_gbps_per_accel"] = 10 ** 6
         self.assert_closed(doc)
 
+    def test_canonical_labels_dates_logs_and_inline_profiles(self):
+        try:
+            from fabric import validate_fabric as shared
+        except ImportError:
+            self.skipTest("put the canonical validator checkout on PYTHONPATH")
+        root = Path(shared.__file__).parent
+        doc = json.loads((root / "examples" / "claim-workload-qualified.json").read_text())
+        profile = shared.load_profiles(root / "profiles")[doc["fabric"]]
+        inline = dict(doc, fabric=profile, evidence_class="SIMULATED")
+        multi = dict(doc, single_fabric=False, sites=2, site_claims=[
+            {"site": site, "accelerators": 2048, "fabric": profile} for site in ("a", "b")
+        ])
+        del multi["fabric"]
+        for base in (doc, inline, multi):
+            for label in ("ASSUMPTION", "scenario", "SIMULATED"):
+                with self.subTest(label=label, sites=base["sites"]):
+                    result = validate_claim(dict(base, evidence_class=label))
+                    self.assertEqual((result.status, result.evidence_class), ("CONTRACT_VALID", label))
+                    self.assertFalse(result.ok_for_admission)
+            for bad in (dt.date(2000, 1, 1), dt.datetime(2026, 12, 8)):
+                with self.subTest(date=bad):
+                    self.assertEqual(validate_claim(base, reference_date=bad).status, "REFUSED")
+            self.assert_closed(base, log_dir=self.logs)
+        for changes in ({"evidence_class": "MEASURED"}, {"measurement_receipt": {}},
+                        {"evidence_class": "EMULATED-MEASURED", "measurement_receipt": {"source": "client"}}):
+            with self.subTest(changes=changes):
+                promoted = dict(profile, **changes)
+                self.assert_closed(dict(inline, fabric=promoted))
+                altered = copy.deepcopy(multi)
+                altered["site_claims"][1]["fabric"] = promoted
+                self.assert_closed(altered)
+        self.assertEqual(validate_claim(inline).status, "CONTRACT_VALID")
+
+    def test_simulated_limitations_and_nested_promotions(self):
+        for update in ({"not_measured": [""]}, {"not_measured": ["  "]}, {"not_measured": [123]},
+                       {"measurement_level": "live_production_gold"}, {"measurement_level": []},
+                       {"verdict": dict(self.claim["verdict"], evidence_class="MEASURED")},
+                       {"verdict": dict(self.claim["verdict"], ok_for_admission=True)},
+                       {"provenance": {"nested": [{"measurement_receipt": {}}]}}):
+            with self.subTest(update=update):
+                self.assert_closed(dict(self.claim, **update))
+        self.assertEqual(validate_claim(self.claim).status, "QUALIFIED")
+
+    def test_single_node_and_congestion_boundaries(self):
+        scale = self.claim["scale_out"]
+        identity = dict(self.claim["cluster_identity"], node_count=1, node_inventory=["node"])
+        single = dict(self.claim, cluster_identity=identity)
+        for fields in ({"fabric_type": ""}, {"fabric_type": "none"}, {"bw_gbps_per_accel": 0.0},
+                       {"rdma_congestion_ratio": 1.01}, {"rdma_congestion_ratio": 5.0}):
+            with self.subTest(fields=fields):
+                self.assert_closed(dict(single, scale_out=dict(scale, **fields)))
+        for ratio, expected in ((0.0, "QUALIFIED"), (0.1, "QUALIFIED"), (1.0, "DEGRADED")):
+            case = dict(single, scale_out=dict(scale, rdma_congestion_ratio=ratio))
+            self.assertEqual(validate_claim(case).status, expected)
+            self.assertEqual(price_coherent_cluster(case, allow_degraded=True).verdict_status, expected)
+
+    def test_preview_does_not_guess_a_driver_or_domain_for_other_devices(self):
+        for technology, model in (("tpu_ici_ocs", "TPU"), ("ualink", "other")):
+            case = copy.deepcopy(self.claim)
+            case["scale_up"]["interconnect"] = technology
+            case["cluster_identity"]["accelerator_model"] = model
+            with self.subTest(technology=technology):
+                self.assertEqual(validate_claim(case).status, "QUALIFIED")
+                with self.assertRaisesRegex(ValueError, "preview"):
+                    export_k8s_manifests(case)
+                res = handle_rpc({"id": 5, "method": "tools/call", "params": {
+                    "name": "export_k8s_topology", "arguments": {"claim": case}}})
+                self.assertTrue(res["result"]["isError"])
+                self.assertNotIn("gpu.nvidia.com", str(res))
+        generic = copy.deepcopy(self.claim)
+        generic["cluster_identity"]["accelerator_model"] = "generic simulated accelerator"
+        preview = export_k8s_manifests(generic)
+        self.assertNotIn("gpu.nvidia.com", preview)
+        self.assertNotIn("nvlink-domain", preview)
+        self.assertIn("dimaggi.ai/scale-up-domain", preview)
+        self.assertIn("gpu.nvidia.com", export_k8s_manifests(self.claim))
+
     def test_export_names_are_safe_kubernetes_names(self):
         for invalid in ("a\nb", "bad_name", "Upper", "-bad", "x" * 64):
             with self.assertRaises(ValueError):

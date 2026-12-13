@@ -66,9 +66,11 @@ TOOLS = [
 
 
 def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(req, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
     req_id = req.get("id")
     method = req.get("method")
-    params = req.get("params") or {}
+    params = req.get("params", {})
 
     if method == "initialize":
         return {
@@ -85,8 +87,12 @@ def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
 
     if method == "tools/call":
-        name = params.get("name")
-        args = params.get("arguments") or {}
+        if (not isinstance(params, dict) or not isinstance(params.get("name"), str)
+                or not isinstance(params.get("arguments", {}), dict)):
+            return {"jsonrpc": "2.0", "id": req_id,
+                    "error": {"code": -32602, "message": "expected a tool name and object arguments"}}
+        name = params["name"]
+        args = params.get("arguments", {})
         try:
             if name == "qualify_fabric":
                 res = validate_claim(args.get("claim"))
@@ -139,8 +145,8 @@ def main() -> int:
             continue
         try:
             req = json.loads(line)
-        except json.JSONDecodeError as exc:
-            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}
+        except (ValueError, RecursionError):
+            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "invalid JSON"}}
         else:
             resp = handle_rpc(req)
         sys.stdout.write(json.dumps(resp) + "\n")
