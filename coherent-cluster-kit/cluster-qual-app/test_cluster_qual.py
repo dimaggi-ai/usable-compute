@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "measurement-kit"))
@@ -48,10 +49,14 @@ class ClusterQualProductTests(unittest.TestCase):
     def test_dashboard_generation_and_brand_compliance(self):
         with tempfile.TemporaryDirectory() as td:
             out = build_dashboard(os.path.join(td, "index.html"))
-            html_txt = open(out, "r", encoding="utf-8").read()
+            html_txt = Path(out).read_text(encoding="utf-8")
             self.assertIn("DIMAGGI AI", html_txt)
             self.assertIn("coherent-ib-h100-pass", html_txt)
             self.assertNotIn("logo.png", html_txt)
+            self.assertIn("SIMULATED", html_txt)
+            self.assertNotIn('"evidence_class": "measured"', html_txt)
+            self.assertNotIn("Calibrated Anchors", html_txt)
+            self.assertEqual(html_txt, (Path(__file__).parent / "dashboard/index.html").read_text())
 
 
 if __name__ == "__main__":

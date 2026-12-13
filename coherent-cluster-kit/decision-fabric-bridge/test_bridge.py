@@ -65,13 +65,13 @@ class DecisionFabricBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             claim = run_dry_run("coherent-ib-h100-pass", td, as_of="2026-12-08")
             yaml_out = export_k8s_manifests(claim, namespace="ml-prod")
-            self.assertIn("apiVersion: kueue.x-k8s.io/v1beta1", yaml_out)
+            self.assertIn("apiVersion: kueue.x-k8s.io/v1beta2", yaml_out)
             self.assertIn("kind: Topology", yaml_out)
             self.assertIn("apiVersion: resource.k8s.io/v1", yaml_out)
             self.assertIn("kind: DeviceClass", yaml_out)
             self.assertIn("kind: ResourceClaimTemplate", yaml_out)
             self.assertIn("railAffinityVerified == true", yaml_out)
-            self.assertIn("namespace: ml-prod", yaml_out)
+            self.assertIn('namespace: "ml-prod"', yaml_out)
 
 
 if __name__ == "__main__":

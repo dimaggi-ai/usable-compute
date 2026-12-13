@@ -8,12 +8,13 @@
     "scale_out": "NVIDIA Quantum-2 InfiniBand (400 Gbps NDR per GPU)",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "Llama 3.1 405B pretraining time-to-train",
+    "evidence_class": "external_report",
     "measured_value": 269.12,
     "unit": "minutes",
     "source_url": "https://developer.nvidia.com/blog/nvidia-blackwell-delivers-up-to-2-6x-higher-performance-in-mlperf-training-v5-0/",
     "publisher": "NVIDIA / MLCommons (MLPerf Training v5.0)",
     "date": "2025-06-04",
-    "quote": "MLPerf Training v5.0 Llama 3.1 405B pretraining benchmark at 512-GPU scale: Hopper architecture 269.12 minutes."
+    "summary": "MLPerf Training v5.0 Llama 3.1 405B pretraining benchmark at 512-GPU scale: Hopper architecture 269.12 minutes."
   },
   {
     "id": "mlperf-v50-gb200-nvl72-512-llama31-405b",
@@ -24,12 +25,13 @@
     "scale_out": "NVIDIA Quantum-2 InfiniBand (400 Gbps NDR per GPU)",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "Llama 3.1 405B pretraining time-to-train",
+    "evidence_class": "external_report",
     "measured_value": 121.09,
     "unit": "minutes",
     "source_url": "https://developer.nvidia.com/blog/nvidia-blackwell-delivers-up-to-2-6x-higher-performance-in-mlperf-training-v5-0/",
     "publisher": "NVIDIA / MLCommons (MLPerf Training v5.0)",
     "date": "2025-06-04",
-    "quote": "MLPerf Training v5.0 Llama 3.1 405B pretraining benchmark at 512-GPU scale: Blackwell architecture 121.09 minutes (vs. 269.12 minutes on Hopper; scaled up to 2,496 Blackwell GPUs in v5.0)."
+    "summary": "MLPerf Training v5.0 Llama 3.1 405B pretraining benchmark at 512-GPU scale: Blackwell architecture 121.09 minutes (vs. 269.12 minutes on Hopper; scaled up to 2,496 Blackwell GPUs in v5.0)."
   },
   {
     "id": "mlperf-v51-gb200-5120-llama31-405b",
@@ -40,12 +42,13 @@
     "scale_out": "NVIDIA Quantum InfiniBand",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "Llama 3.1 405B pretraining time-to-train",
+    "evidence_class": "external_report",
     "measured_value": 10.0,
     "unit": "minutes",
     "source_url": "https://developer.nvidia.com/blog/nvidia-blackwell-architecture-sweeps-mlperf-training-v5-1-benchmarks/",
     "publisher": "NVIDIA / MLCommons (MLPerf Training v5.1)",
     "date": "2025-11-12",
-    "quote": "In MLPerf Training v5.1, NVIDIA achieved a time-to-train of 10 minutes on the Llama 3.1 405B pretraining benchmark using 5,120 Blackwell GPUs."
+    "summary": "In MLPerf Training v5.1, NVIDIA achieved a time-to-train of 10 minutes on the Llama 3.1 405B pretraining benchmark using 5,120 Blackwell GPUs."
   },
   {
     "id": "mlperf-v60-azure-fairwater-gb200-8192-ttt",
@@ -56,12 +59,13 @@
     "scale_out": "Azure 100 GB/s MRC fabric with NVIDIA ConnectX-8 and Spectrum-X Ethernet",
     "fabric_bw_gbps_per_gpu": 800,
     "metric_name": "Llama 3.1 405B (NVFP4) pretraining time-to-train",
-    "measured_value": 7.07,
+    "evidence_class": "unverified",
+    "reported_value": 7.07,
     "unit": "minutes",
     "source_url": "https://techcommunity.microsoft.com/t5/azure-high-performance-computing-blog/azure-sets-a-new-performance-record-for-llm-training/ba-p/4523077",
     "publisher": "Microsoft Azure HPC Blog / MLCommons (MLPerf Training v6.0)",
     "date": "2026-06-16",
-    "quote": "Microsoft scaled Llama 3.1 405B (NVFP4 pretraining) to 8,192 NVIDIA GB200 GPUs across 128 racks on Azure Fairwater, reaching target quality convergence in 7.07 minutes."
+    "summary": "Microsoft scaled Llama 3.1 405B (NVFP4 pretraining) to 8,192 NVIDIA GB200 GPUs across 128 racks on Azure Fairwater, reaching target quality convergence in 7.07 minutes."
   },
   {
     "id": "mlperf-v60-azure-fairwater-gb200-8192-scaling",
@@ -72,12 +76,13 @@
     "scale_out": "Azure 100 GB/s MRC fabric with NVIDIA ConnectX-8 and Spectrum-X Ethernet",
     "fabric_bw_gbps_per_gpu": 800,
     "metric_name": "Llama 3.1 405B (NVFP4) cluster scaling efficiency (GBS=1024)",
-    "measured_value": 83,
+    "evidence_class": "unverified",
+    "reported_value": 83,
     "unit": "percent",
     "source_url": "https://techcommunity.microsoft.com/t5/azure-high-performance-computing-blog/azure-sets-a-new-performance-record-for-llm-training/ba-p/4523077",
     "publisher": "Microsoft Azure HPC Blog / MLCommons (MLPerf Training v6.0)",
     "date": "2026-06-16",
-    "quote": "Handled a dense 126-layer transformer with Global Batch Size (GBS) 1,024 across 8,192 GB200 GPUs, achieving roughly 83% scaling efficiency relative to baseline measurements."
+    "summary": "Handled a dense 126-layer transformer with Global Batch Size (GBS) 1,024 across 8,192 GB200 GPUs, achieving roughly 83% scaling efficiency relative to baseline measurements."
   },
   {
     "id": "meta-llama3-8192-h100-mfu",
@@ -88,12 +93,13 @@
     "scale_out": "400 Gbps RoCEv2 3-tier Clos (full bisection in 3,072-GPU pod; 1:7 oversubscription across 8 pods)",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "BF16 Model FLOPs Utilization (MFU)",
+    "evidence_class": "external_report",
     "measured_value": 43,
     "unit": "percent",
     "source_url": "https://arxiv.org/abs/2407.21783",
     "publisher": "Meta AI (The Llama 3 Herd of Models, arXiv:2407.21783)",
     "date": "2024-07-23",
-    "quote": "8,192 H100 GPUs achieved 43% BF16 MFU (430 TFLOPs/GPU) on Meta's 400 Gbps RoCEv2 3-tier Clos fabric."
+    "summary": "8,192 H100 GPUs achieved 43% BF16 MFU (430 TFLOPs/GPU) on Meta's 400 Gbps RoCEv2 3-tier Clos fabric."
   },
   {
     "id": "meta-llama3-16384-h100-mfu",
@@ -104,12 +110,13 @@
     "scale_out": "400 Gbps RoCEv2 3-tier Clos (full bisection in 3,072-GPU pod; 1:7 oversubscription across 8 pods)",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "BF16 Model FLOPs Utilization (MFU, Llama 3 405B primary config)",
+    "evidence_class": "external_report",
     "measured_value": 41,
     "unit": "percent",
     "source_url": "https://arxiv.org/abs/2407.21783",
     "publisher": "Meta AI (The Llama 3 Herd of Models, arXiv:2407.21783)",
     "date": "2024-07-23",
-    "quote": "16,384 H100 GPUs achieved 41% BF16 MFU (400 TFLOPs/GPU) for the primary pre-training configuration, and 38% BF16 MFU (380 TFLOPs/GPU) for alternative pipeline-parallel configurations."
+    "summary": "16,384 H100 GPUs achieved 41% BF16 MFU (400 TFLOPs/GPU) for the primary pre-training configuration, and 38% BF16 MFU (380 TFLOPs/GPU) for alternative pipeline-parallel configurations."
   },
   {
     "id": "meta-llama3-16384-h100-ettr",
@@ -120,12 +127,13 @@
     "scale_out": "400 Gbps RoCEv2 3-tier Clos (24K-GPU cluster, 16K used for 405B pretraining)",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "Effective Training Time Ratio (ETTR) over 54-day snapshot (466 interruptions: 47 planned, 419 unexpected)",
-    "measured_value": 90,
+    "evidence_class": "external_report",
+    "exclusive_lower_bound": 90,
     "unit": "percent (>90%)",
     "source_url": "https://arxiv.org/abs/2407.21783",
     "publisher": "Meta AI (The Llama 3 Herd of Models, arXiv:2407.21783)",
     "date": "2024-07-23",
-    "quote": "Despite these challenges, for Llama 3, we achieved higher than 90% effective training time while supporting automated cluster maintenance, such as firmware and Linux kernel upgrades (Vigraham and Leonhardi, 2024), which resulted in at least one training interruption daily. The effective training time measures the time spent on useful training over the elapsed time. During a 54-day snapshot period of pre-training, we experienced a total of 466 job interruptions."
+    "summary": "Despite these challenges, for Llama 3, we achieved higher than 90% effective training time while supporting automated cluster maintenance, such as firmware and Linux kernel upgrades (Vigraham and Leonhardi, 2024), which resulted in at least one training interruption daily. The effective training time measures the time spent on useful training over the elapsed time. During a 54-day snapshot period of pre-training, we experienced a total of 466 job interruptions."
   },
   {
     "id": "meta-llama3-tectonic-checkpoint-bw",
@@ -136,12 +144,13 @@
     "scale_out": "400 Gbps RoCEv2 3-tier Clos + Tectonic SSD storage fabric",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "Tectonic checkpoint storage sustained throughput (peak 7 TB/s)",
+    "evidence_class": "external_report",
     "measured_value": 2,
     "unit": "TB/s",
     "source_url": "https://arxiv.org/abs/2407.21783",
     "publisher": "Meta AI (The Llama 3 Herd of Models, arXiv:2407.21783)",
     "date": "2024-07-23",
-    "quote": "Tectonic (Pan et al., 2021), Meta's general-purpose distributed file system, is used to build a storage fabric (Battey and Gupta, 2024) for Llama 3 pre-training. It offers 240 PB of storage out of 7,500 servers equipped with SSDs, and supports a sustainable throughput of 2 TB/s and a peak throughput of 7 TB/s."
+    "summary": "Tectonic (Pan et al., 2021), Meta's general-purpose distributed file system, is used to build a storage fabric (Battey and Gupta, 2024) for Llama 3 pre-training. It offers 240 PB of storage out of 7,500 servers equipped with SSDs, and supports a sustainable throughput of 2 TB/s and a peak throughput of 7 TB/s."
   },
   {
     "id": "bytedance-megascale-12288-mfu",
@@ -152,12 +161,13 @@
     "scale_out": "RDMA (RoCE/IB) fabric over Broadcom Tomahawk 4 25.6 Tbps switches",
     "fabric_bw_gbps_per_gpu": null,
     "metric_name": "175B LLM Model FLOPs Utilization (MFU)",
+    "evidence_class": "external_report",
     "measured_value": 55.2,
     "unit": "percent",
     "source_url": "https://arxiv.org/abs/2402.15627",
     "publisher": "ByteDance & Peking University (NSDI 2024 / arXiv:2402.15627)",
     "date": "2024-02-23",
-    "quote": "MegaScale achieves 55.2% Model FLOPs Utilization (MFU) when training a 175B LLM model on 12,288 GPUs, improving the MFU by 1.34x compared to Megatron-LM."
+    "summary": "MegaScale achieves 55.2% Model FLOPs Utilization (MFU) when training a 175B LLM model on 12,288 GPUs, improving the MFU by 1.34x compared to Megatron-LM."
   },
   {
     "id": "bytedance-megascale-12288-recovery",
@@ -168,12 +178,13 @@
     "scale_out": "RDMA (RoCE/IB) fabric over Broadcom Tomahawk 4 25.6 Tbps switches + HDFS two-stage async checkpointing",
     "fabric_bw_gbps_per_gpu": null,
     "metric_name": "Checkpoint recovery catch-up time (after <10 min fault detection & diagnostics, >100 automated recoveries)",
+    "evidence_class": "external_report",
     "measured_value": 15,
     "unit": "minutes",
     "source_url": "https://arxiv.org/abs/2402.15627",
     "publisher": "ByteDance & Peking University (NSDI 2024 / arXiv:2402.15627)",
     "date": "2024-02-23",
-    "quote": "Failure detection and diagnostic tests take less than 10 minutes on average, and the system can catch up to the training progress prior to the crash from the latest checkpoints within 15 minutes (surviving over 100 automated failure recoveries)."
+    "summary": "Failure detection and diagnostic tests take less than 10 minutes on average, and the system can catch up to the training progress prior to the crash from the latest checkpoints within 15 minutes (surviving over 100 automated failure recoveries)."
   },
   {
     "id": "nvidia-spectrum-x-rocev2-effective-bw",
@@ -184,11 +195,12 @@
     "scale_out": "NVIDIA Spectrum-X 400 Gbps RoCEv2 Ethernet with adaptive routing & congestion control",
     "fabric_bw_gbps_per_gpu": 400,
     "metric_name": "RoCEv2 effective network bandwidth at load and at scale",
-    "measured_value": 95,
+    "evidence_class": "vendor_claim",
+    "reported_upper_bound": 95,
     "unit": "percent",
     "source_url": "https://developer.nvidia.com/blog/turbocharging-ai-workloads-with-nvidia-spectrum-x-networking-platform/",
     "publisher": "NVIDIA Technical Blog",
     "date": "2023-05-29",
-    "quote": "As a result, NVIDIA Spectrum-X enables up to 95% effective bandwidth across the hyperscale system at load, and at scale."
+    "summary": "NVIDIA describes 95% as an upper bound for Spectrum-X. No paired baseline is supplied here."
   }
 ]

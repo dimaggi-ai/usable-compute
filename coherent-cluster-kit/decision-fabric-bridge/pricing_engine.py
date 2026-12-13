@@ -50,15 +50,18 @@ def price_coherent_cluster(
     target_currency: str = "USD",
     hours_per_month: float = 730.0,
     allow_degraded: bool = False,
+    *, log_dir: str | None = None,
 ) -> FabricPricingQuote:
     """Compute fabric-qualified unit economics; fail closed on REFUSED/unqualified claims."""
-    if not isinstance(hours_per_month, (int, float)) or not math.isfinite(hours_per_month) or hours_per_month <= 0:
+    if type(allow_degraded) is not bool:
+        raise ValueError("allow_degraded must be a boolean")
+    if type(hours_per_month) not in (int, float) or not 0 < hours_per_month <= 10 ** 15:
         raise ValueError("hours_per_month must be finite and > 0")
-    if target_currency not in FX_RATES_2026_12_08:
+    if not isinstance(target_currency, str) or target_currency not in FX_RATES_2026_12_08:
         raise ValueError(f"unsupported currency {target_currency!r}; supported: {sorted(FX_RATES_2026_12_08)}")
 
-    res = validate_claim(claim)
-    if res.status == "REFUSED":
+    res = validate_claim(claim, log_dir=log_dir)
+    if res.status not in ("QUALIFIED", "DEGRADED"):
         raise ValueError(f"pricing refused — no qualifying coherent fabric: {'; '.join(res.reasons)}")
     if res.status == "DEGRADED" and not allow_degraded:
         raise ValueError(f"pricing refused — fabric is DEGRADED (set allow_degraded=True to price with penalty): {'; '.join(res.reasons)}")
@@ -80,9 +83,11 @@ def price_coherent_cluster(
     monthly_raw = raw_acc * raw_price * hours_per_month
     monthly_stranded = monthly_raw * (1.0 - egf)
 
+    if not all(math.isfinite(v) for v in (useful_cost, monthly_raw, monthly_stranded)):
+        raise ValueError("non-finite simulated price")
     return FabricPricingQuote(
         claim_id=claim["claim_id"],
-        evidence_class=claim["evidence_class"].upper(),
+        evidence_class=res.evidence_class,
         verdict_status=res.status,
         currency=target_currency,
         fx_as_of_date="2026-12-08",

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dimaggi.ai/schemas/fabric-qualification/v1.1",
-  "title": "DIMAGGI Fabric Qualification Claim (v1.1)",
-  "description": "Machine-checkable coherent-cluster qualification contract. Counts capacity only inside a dated, verified scale-up, scale-out, and checkpoint-storage fabric. Never aggregates multi-site inventory as one fabric.",
+  "title": "Internal simulated kit scenario (v1.1)",
+  "description": "Simulation only. Does not confer admission or measurement. Counts capacity only inside a dated, verified scale-up, scale-out, and checkpoint-storage fabric. Never aggregates multi-site inventory as one fabric.",
   "type": "object",
   "required": [
     "schema_version",
@@ -17,10 +17,13 @@
     "not_measured",
     "verdict"
   ],
+  "if": { "properties": { "verdict": { "properties": { "status": { "const": "REFUSED" } } } } },
+  "then": { "properties": { "capacity_summary": { "type": "null" } } },
+  "else": { "properties": { "capacity_summary": { "type": "object" } } },
   "properties": {
     "schema_version": { "const": "fabric-qualification/v1.1" },
     "claim_id": { "type": "string", "minLength": 4 },
-    "evidence_class": { "enum": ["simulated", "measured"] },
+    "evidence_class": { "const": "SIMULATED" },
     "measurement_level": {
       "enum": ["none", "level1_single_leaf", "level2_multi_leaf"]
     },
@@ -82,7 +85,7 @@
       }
     },
     "capacity_summary": {
-      "type": "object",
+      "type": ["object", "null"],
       "required": ["raw_accelerators", "effective_goodput_factor", "useful_accelerators", "currency", "raw_price_per_accel_hour", "cost_per_useful_accel_hour"],
       "properties": {
         "raw_accelerators": { "type": "integer", "minimum": 1 },
@@ -106,8 +109,10 @@
     },
     "verdict": {
       "type": "object",
-      "required": ["status", "reasons"],
+      "required": ["status", "reasons", "evidence_class", "ok_for_admission"],
       "properties": {
+        "evidence_class": { "const": "SIMULATED" },
+        "ok_for_admission": { "const": false },
         "status": { "enum": ["QUALIFIED", "DEGRADED", "REFUSED"] },
         "reasons": { "type": "array", "items": { "type": "string" } }
       }

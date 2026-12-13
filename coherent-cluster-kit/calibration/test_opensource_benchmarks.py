@@ -1,8 +1,4 @@
-#!/usr/bin/env python3
-"""Test DIMAGGI fabric-qualification/v1.1, pricing, and K8s export against real open-source
-cluster benchmarks (MLPerf Training v5.0/v5.1/v6.0, Azure Fairwater 8,192 GB200, Meta Llama 3,
-and ByteDance MegaScale).
-"""
+"""External reports remain distinct from simulated pricing and admission previews."""
 
 import json
 import os
@@ -31,52 +27,65 @@ class OpenSourceBenchmarkTests(unittest.TestCase):
         for r in self.rows:
             self.assertTrue(r["source_url"].startswith("https://"))
             self.assertTrue(r["date"])
-            self.assertTrue(r["quote"])
+            self.assertTrue(r["summary"])
+            self.assertIn(r["evidence_class"], {"external_report", "unverified", "vendor_claim"})
 
-    def test_azure_fairwater_8192_gb200_qualifies_and_exports_k8s(self):
-        row = next(r for r in self.rows if r["id"] == "mlperf-v60-azure-fairwater-gb200-8192-scaling")
+    def test_vendor_and_unverified_entries_do_not_supply_measured_values(self):
+        unverified = [r for r in self.rows if r["id"].startswith("mlperf-v60-azure-")]
+        self.assertEqual(len(unverified), 2)
+        for row in unverified:
+            self.assertEqual(row["evidence_class"], "unverified")
+            self.assertNotIn("measured_value", row)
+        vendor = next(r for r in self.rows if r["id"].startswith("nvidia-spectrum-x"))
+        self.assertEqual(vendor["evidence_class"], "vendor_claim")
+        self.assertNotIn("measured_value", vendor)
+        ettr = next(r for r in self.rows if r["id"] == "meta-llama3-16384-h100-ettr")
+        self.assertEqual(ettr["exclusive_lower_bound"], 90)
+
+    def test_synthetic_roce_cost_and_dra_preview(self):
+        # Explicit scenario inputs. No conversion from benchmark scaling to goodput.
         claim = {
             "schema_version": "fabric-qualification/v1.1",
-            "claim_id": "os-azure-fairwater-8192-gb200",
-            "evidence_class": "simulated",
+            "claim_id": "test-synthetic-roce",
+            "evidence_class": "SIMULATED",
             "measurement_level": "level2_multi_leaf",
-            "as_of_date": row["date"],
+            "as_of_date": "2026-12-08",
             "cluster_identity": {
-                "cluster_name": "azure-fairwater-gb200-nvl72",
-                "site_id": "azure-fairwater-single-dc",
+                "cluster_name": "synthetic-roce",
+                "site_id": "synthetic",
                 "single_coherent_fabric": True,
-                "accelerator_model": row["accelerator"],
-                "raw_accelerators": row["gpu_count"],
-                "node_count": 128,
+                "accelerator_model": "synthetic-device",
+                "raw_accelerators": 32,
+                "node_count": 4,
             },
             "scale_up": {
                 "interconnect": "nvlink_nvswitch",
-                "domain_size_accelerators": 72,
+                "domain_size_accelerators": 8,
                 "nominal_bw_gbps_per_accel": 1800.0,
                 "rail_affinity_verified": True,
             },
             "scale_out": {
                 "fabric_type": "roce_v2",
-                "bw_gbps_per_accel": float(row["fabric_bw_gbps_per_gpu"]),
+                "bw_gbps_per_accel": 400.0,
                 "oversubscription_ratio": 1.0,
-                "topology": "spectrum-x-mrc-128rack",
-                "congestion_control": "spectrum_x_adaptive_ecn",
-                "failure_domains": 128,
+                "topology": "synthetic-two-leaf",
+                "congestion_control": "ecn",
+                "failure_domains": 2,
             },
             "checkpoint_storage": {
-                "storage_tier": "azure-hpc-nvme-lustre",
+                "storage_tier": "scratch",
                 "nominal_bw_gbps_per_accel": 4.0,
                 "shared_with_collectives": False,
             },
             "capacity_summary": {
-                "raw_accelerators": row["gpu_count"],
-                "effective_goodput_factor": row["measured_value"] / 100.0,
-                "useful_accelerators": round(row["gpu_count"] * (row["measured_value"] / 100.0), 2),
+                "raw_accelerators": 32,
+                "effective_goodput_factor": 0.83,
+                "useful_accelerators": round(32 * 0.83, 2),
                 "currency": "USD",
                 "raw_price_per_accel_hour": 10.50,
-                "cost_per_useful_accel_hour": round(10.50 / (row["measured_value"] / 100.0), 4),
+                "cost_per_useful_accel_hour": round(10.50 / 0.83, 4),
             },
-            "not_measured": ["direct DIMAGGI raw-log capture (public MLPerf v6.0 benchmark anchor)"],
+            "not_measured": ["synthetic fixture, no hardware observation"],
             "verdict": {"status": "QUALIFIED", "reasons": []},
         }
         res = validate_claim(claim)
@@ -86,7 +95,8 @@ class OpenSourceBenchmarkTests(unittest.TestCase):
         self.assertAlmostEqual(quote.cost_per_useful_accel_hour, 10.50 / 0.83, places=3)
         k8s_yaml = export_k8s_manifests(claim)
         self.assertIn("kind: Topology", k8s_yaml)
-        self.assertIn("count: 72", k8s_yaml)
+        self.assertIn("count: 8", k8s_yaml)
+        self.assertIn("synthetic-roce-roce-v2", k8s_yaml)
 
     def test_meta_llama3_tectonic_checkpoint_per_gpu_math(self):
         # Tectonic sustained 2 TB/s across 16,384 GPUs = 0.122 GB/s/GPU (> 0.1 GB/s floor)

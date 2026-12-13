@@ -1,24 +1,19 @@
 #!/usr/bin/env python3
-"""Fail-closed validator for DIMAGGI fabric-qualification/v1.1 claims.
+"""Validate simulated kit scenarios or delegate canonical v1 checks.
 
-Enforces the Coherent Clusters standard (7 Dec 2026):
-- Rejects non-finite (NaN/Inf) or negative numeric inputs.
-- Refuses undated claims or claims missing scale-up, scale-out, or checkpoint-storage parameters.
-- Refuses multi-site / non-coherent inventory aggregated as one fabric.
-- Refuses raw accelerators without qualifying scale-out fabric for multi-node clusters.
-- Flags degraded RoCE/IB congestion, PCIe-NIC rail misalignment, sustained thermal throttling,
-  or severe checkpoint-under-contention stalls.
-- Verifies raw-log SHA-256 digests when log_dir is provided for measured claims.
+Dry runs are previews. Log digests can check fixture integrity, but cannot turn
+fixtures or client-supplied receipts into evidence of a live observation.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import math
-import os
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -28,20 +23,22 @@ QUALIFYING_SCALE_UP = {"nvlink_nvswitch", "tpu_ici_ocs", "ualink"}
 
 @dataclass
 class ValidationResult:
-    status: str  # QUALIFIED | DEGRADED | REFUSED
+    status: str  # QUALIFIED | DEGRADED | CONTRACT_VALID | REFUSED
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    evidence_class: str = "SIMULATED"
 
     @property
     def ok_for_admission(self) -> bool:
-        return self.status == "QUALIFIED"
+        # There is no trusted observation importer in this offline kit.
+        return False
 
 
 def _check_finite_number(val: Any, name: str, min_val: float = 0.0) -> list[str]:
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return [f"{name} must be a finite number (got {type(val).__name__})"]
-    if not math.isfinite(val):
-        return [f"{name} must be finite (got {val})"]
+    if abs(val) > 10 ** 15 or not math.isfinite(val):
+        return [f"{name} must be finite with magnitude <= 1e15"]
     if val < min_val:
         return [f"{name} must be >= {min_val} (got {val})"]
     return []
@@ -55,8 +52,70 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> ValidationResult:
-    """Validate a fabric-qualification/v1.1 claim fail-closed."""
+FIXTURE_LOGS = {
+    "01_topology_rail_affinity.log", "02_scale_up_nccl.log", "03_scale_out_congestion.log",
+    "04_thermal_stragglers.log", "05_checkpoint_contention.log",
+}
+
+
+def _fixture_errors(claim, log_dir):
+    prov = claim.get("provenance", {})
+    if not isinstance(prov, dict):
+        return ["invalid provenance"]
+    hashes = prov.get("raw_log_sha256", {})
+    if hashes == {} and log_dir is None and prov.get("origin") != "dry-run":
+        return []  # Inline simulation with no log bundle
+    if not isinstance(hashes, dict) or set(hashes) != FIXTURE_LOGS:
+        return ["expected exactly the five dry-run fixture logs"]
+    errors = []
+    for name, digest in hashes.items():
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            errors.append(f"invalid SHA-256 digest for {name}")
+        elif log_dir is not None:
+            path = Path(log_dir) / name
+            try:
+                if path.is_symlink() or not path.is_file():
+                    errors.append(f"missing or non-regular fixture log: {name}")
+                elif sha256_file(path) != digest:
+                    errors.append(f"raw log SHA-256 mismatch for {name}")
+            except OSError:
+                errors.append(f"unable to read fixture log: {name}")
+    return errors
+
+
+def _canonical_v1(claim):
+    """Validate the original v1 document. Never infer missing kit telemetry or pricing."""
+    if {"schema_version", "capacity_summary", "cluster_identity", "measurement_receipt"} & claim.keys() or claim.get("kind") != "claim":
+        return ValidationResult("REFUSED", ["mixed or unsupported claim schema"])
+    if claim.get("evidence_class", "SIMULATED") not in ("ASSUMPTION", "scenario", "SIMULATED"):
+        return ValidationResult("REFUSED", ["observation verification unavailable in this offline kit"])
+    try:
+        from fabric import validate_fabric as shared
+
+        profiles = shared.load_profiles(Path(shared.__file__).parent / "profiles")
+        errors = shared.validate_claim(claim, profiles)
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, OverflowError):
+        return ValidationResult("REFUSED", ["canonical v1 validator or profiles unavailable or invalid"])
+    if errors:
+        return ValidationResult("REFUSED", errors)
+    return ValidationResult("CONTRACT_VALID", ["v1 contract only, no kit telemetry, pricing or admission"])
+
+
+def _valid_date(raw, reference_date):
+    if not isinstance(raw, str) or not DATE_RE.fullmatch(raw):
+        return False
+    today = dt.datetime.now(dt.timezone.utc).date()
+    if reference_date is not None and type(reference_date) is not dt.date:
+        return False
+    try:
+        return dt.date.fromisoformat(raw) <= min(today, reference_date or today)
+    except ValueError:
+        return False
+
+
+def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
+                   reference_date: dt.date | None = None) -> ValidationResult:
+    """Check eligibility for simulation. A passing fixture cannot authorize admission."""
     refusals: list[str] = []
     degradations: list[str] = []
     warnings: list[str] = []
@@ -64,16 +123,20 @@ def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> Validat
     if not isinstance(claim, dict):
         return ValidationResult("REFUSED", ["claim must be a JSON object"])
 
+    if "schema" in claim:
+        if claim.get("schema") != "fabric-qualification/v1":
+            return ValidationResult("REFUSED", ["unsupported public schema"])
+        return _canonical_v1(claim)
+    if not isinstance(claim.get("not_measured"), list) or not claim["not_measured"]:
+        refusals.append("missing simulation limitations in not_measured")
     if claim.get("schema_version") != "fabric-qualification/v1.1":
-        refusals.append(f"unsupported schema_version: {claim.get('schema_version')!r}")
-
-    ev_class = claim.get("evidence_class")
-    if ev_class not in ("simulated", "measured"):
-        refusals.append(f"invalid evidence_class: {ev_class!r} (must be 'simulated' or 'measured')")
-
-    as_of = claim.get("as_of_date", "")
-    if not isinstance(as_of, str) or not DATE_RE.match(as_of):
-        refusals.append(f"as_of_date must be YYYY-MM-DD (got {as_of!r}); undated fabrics are refused")
+        refusals.append("unsupported internal schema_version")
+    if claim.get("evidence_class") != "SIMULATED" or "measurement_receipt" in claim:
+        refusals.append("only SIMULATED scenarios are supported. No trusted observation importer is installed")
+    if not _valid_date(claim.get("as_of_date"), reference_date):
+        refusals.append("as_of_date must be a real YYYY-MM-DD scenario date no later than the UTC reference")
+    if not isinstance(claim.get("claim_id"), str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{3,127}", claim["claim_id"]):
+        refusals.append("invalid claim_id")
 
     ci = claim.get("cluster_identity")
     if not isinstance(ci, dict):
@@ -87,10 +150,21 @@ def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> Validat
 
     raw_accels = ci.get("raw_accelerators")
     node_count = ci.get("node_count")
-    if isinstance(raw_accels, bool) or not isinstance(raw_accels, int) or raw_accels < 1:
-        refusals.append(f"raw_accelerators must be integer >= 1 (got {raw_accels!r})")
-    if isinstance(node_count, bool) or not isinstance(node_count, int) or node_count < 1:
-        refusals.append(f"node_count must be integer >= 1 (got {node_count!r})")
+    if type(raw_accels) is not int or not 1 <= raw_accels <= 10 ** 15:
+        refusals.append("raw_accelerators must be a positive integer <= 1e15")
+    if type(node_count) is not int or not 1 <= node_count <= 10 ** 15:
+        refusals.append("node_count must be a positive integer <= 1e15")
+    elif type(raw_accels) is int and node_count > raw_accels:
+        refusals.append("more accelerator nodes than raw accelerators")
+
+    for key in ("site_id", "cluster_name", "accelerator_model"):
+        if not isinstance(ci.get(key), str) or not ci[key].strip():
+            refusals.append(f"missing cluster_identity.{key}")
+    inventory = ci.get("node_inventory")
+    if inventory is not None and (not isinstance(inventory, list)
+            or not all(isinstance(n, str) and n.strip() for n in inventory)
+            or len(set(inventory)) != node_count or len(inventory) != node_count):
+        refusals.append("node_inventory must identify every node exactly once")
 
     # Scale-up domain checks
     su = claim.get("scale_up")
@@ -98,13 +172,18 @@ def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> Validat
         refusals.append("missing scale_up section")
     else:
         su_type = su.get("interconnect")
-        if su_type not in QUALIFYING_SCALE_UP and isinstance(raw_accels, int) and raw_accels > 1:
+        domain = su.get("domain_size_accelerators")
+        if type(domain) is not int or domain < 1 or (type(raw_accels) is int and domain > raw_accels):
+            refusals.append("scale_up domain must be a positive integer within inventory")
+        if not isinstance(su_type, str) or su_type not in QUALIFYING_SCALE_UP:
             refusals.append(f"non-qualifying scale_up interconnect for multi-accelerator node: {su_type!r}")
         refusals.extend(_check_finite_number(su.get("nominal_bw_gbps_per_accel"), "scale_up.nominal_bw_gbps_per_accel", 1.0))
         if su.get("measured_allreduce_busbw_gbps") is not None:
             refusals.extend(_check_finite_number(su.get("measured_allreduce_busbw_gbps"), "scale_up.measured_allreduce_busbw_gbps", 0.0))
-        if su.get("rail_affinity_verified") is False:
-            degradations.append("PCIe-to-NIC rail affinity failed verification (expected ~2x silent slowdown)")
+        if type(su.get("rail_affinity_verified")) is not bool:
+            refusals.append("rail_affinity_verified must be a boolean")
+        elif su.get("rail_affinity_verified") is False:
+            degradations.append("PCIe-to-NIC rail affinity failed the scenario check")
 
     # Scale-out fabric checks
     so = claim.get("scale_out")
@@ -113,14 +192,14 @@ def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> Validat
     else:
         so_type = so.get("fabric_type")
         is_multi_node = isinstance(node_count, int) and node_count > 1
-        if is_multi_node and so_type not in QUALIFYING_SCALE_OUT:
+        if not isinstance(so_type, str) or (is_multi_node and so_type not in QUALIFYING_SCALE_OUT):
             refusals.append(
                 f"multi-node cluster ({node_count} nodes) has no qualifying scale-out fabric: {so_type!r}"
             )
         min_so_bw = 100.0 if is_multi_node else 0.0
         refusals.extend(_check_finite_number(so.get("bw_gbps_per_accel"), "scale_out.bw_gbps_per_accel", min_so_bw))
         refusals.extend(_check_finite_number(so.get("oversubscription_ratio"), "scale_out.oversubscription_ratio", 1.0))
-        if not so.get("topology") or not so.get("congestion_control"):
+        if any(not isinstance(so.get(k), str) or not so[k].strip() for k in ("topology", "congestion_control")):
             refusals.append("scale_out.topology and scale_out.congestion_control must be declared")
         fd = so.get("failure_domains")
         if isinstance(fd, bool) or not isinstance(fd, int) or fd < 1:
@@ -130,7 +209,7 @@ def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> Validat
         cong = so.get("rdma_congestion_ratio")
         if cong is not None:
             refusals.extend(_check_finite_number(cong, "scale_out.rdma_congestion_ratio", 0.0))
-            if isinstance(cong, (int, float)) and math.isfinite(cong) and cong > 0.10:
+            if not _check_finite_number(cong, "congestion") and cong > 0.10:
                 degradations.append(
                     f"severe scale-out RDMA congestion/pause ratio ({cong:.1%} > 10% threshold)"
                 )
@@ -141,26 +220,35 @@ def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> Validat
         refusals.append("missing checkpoint_storage section")
     else:
         refusals.extend(_check_finite_number(ck.get("nominal_bw_gbps_per_accel"), "checkpoint_storage.nominal_bw_gbps_per_accel", 0.1))
+        if not isinstance(ck.get("storage_tier"), str) or not ck["storage_tier"].strip():
+            refusals.append("checkpoint_storage.storage_tier is required")
+        if type(ck.get("shared_with_collectives")) is not bool:
+            refusals.append("checkpoint_storage.shared_with_collectives must be a boolean")
         m_ck = ck.get("measured_ckpt_under_contention_gbps_per_accel")
         if m_ck is not None:
             refusals.extend(_check_finite_number(m_ck, "checkpoint_storage.measured_ckpt_under_contention_gbps_per_accel", 0.0))
             nom_ck = ck.get("nominal_bw_gbps_per_accel", 0.0)
-            if isinstance(nom_ck, (int, float)) and nom_ck > 0 and isinstance(m_ck, (int, float)) and m_ck < 0.5 * nom_ck:
+            if not _check_finite_number(nom_ck, "nominal", 0.1) and not _check_finite_number(m_ck, "checkpoint") and m_ck < 0.5 * nom_ck:
                 degradations.append(
                     f"checkpoint-under-contention bandwidth ({m_ck:.2f} GB/s/accel) fell below 50% of nominal ({nom_ck:.2f} GB/s/accel)"
                 )
 
     # Sustained thermal & straggler checks
-    th = claim.get("thermal_and_stragglers") or {}
-    if isinstance(th, dict):
+    th = claim.get("thermal_and_stragglers", {})
+    if not isinstance(th, dict):
+        refusals.append("invalid thermal_and_stragglers")
+    else:
+        refusals.extend(_check_finite_number(th.get("sustained_burn_minutes", 0), "sustained_burn_minutes"))
         ratio = th.get("step_time_p99_p50_ratio")
         if ratio is not None:
             refusals.extend(_check_finite_number(ratio, "thermal_and_stragglers.step_time_p99_p50_ratio", 1.0))
-            if isinstance(ratio, (int, float)) and math.isfinite(ratio) and ratio > 1.15:
+            if not _check_finite_number(ratio, "ratio") and ratio > 1.15:
                 degradations.append(f"straggler skew p99/p50={ratio:.2f} exceeds 1.15 limit")
         te = th.get("throttle_events", 0)
-        if isinstance(te, int) and te > 0:
-            degradations.append(f"sustained burn observed {te} thermal/power throttle events")
+        if type(te) is not int or te < 0:
+            refusals.append("throttle_events must be a non-negative integer")
+        elif te > 0:
+            degradations.append(f"scenario includes {te} thermal/power throttle events")
 
     # Capacity summary checks
     cs = claim.get("capacity_summary")
@@ -169,40 +257,35 @@ def validate_claim(claim: dict[str, Any], log_dir: str | None = None) -> Validat
     else:
         refusals.extend(_check_finite_number(cs.get("effective_goodput_factor"), "capacity_summary.effective_goodput_factor", 0.0))
         egf = cs.get("effective_goodput_factor")
-        if isinstance(egf, (int, float)) and math.isfinite(egf) and egf > 1.0:
-            refusals.append(f"effective_goodput_factor cannot exceed 1.0 (got {egf})")
+        if not _check_finite_number(egf, "factor") and not 0 < egf <= 1.0:
+            refusals.append(f"effective_goodput_factor must be in (0, 1] (got {egf})")
         refusals.extend(_check_finite_number(cs.get("raw_price_per_accel_hour"), "capacity_summary.raw_price_per_accel_hour", 0.0))
         if cs.get("cost_per_useful_accel_hour") is not None:
             refusals.extend(_check_finite_number(cs.get("cost_per_useful_accel_hour"), "capacity_summary.cost_per_useful_accel_hour", 0.0))
 
-    # Measured provenance checks
-    if ev_class == "measured":
-        prov = claim.get("provenance") or {}
-        hashes = prov.get("raw_log_sha256") or {}
-        tools = prov.get("tool_versions") or {}
-        if not hashes or not tools:
-            refusals.append("measured claim requires provenance.raw_log_sha256 and provenance.tool_versions")
-        if claim.get("measurement_level") == "level1_single_leaf":
-            warnings.append(
-                "level1_single_leaf measurement: scale-out spine oversubscription and multi-leaf congestion NOT validated"
-            )
-        if log_dir is not None:
-            for rel_name, expected in hashes.items():
-                fp = os.path.join(log_dir, rel_name)
-                if not os.path.isfile(fp):
-                    refusals.append(f"missing raw log file referenced in provenance: {rel_name}")
-                else:
-                    actual = sha256_file(fp)
-                    if actual != expected:
-                        refusals.append(
-                            f"raw log SHA-256 mismatch for {rel_name}: expected {expected[:12]}..., got {actual[:12]}..."
-                        )
+        if type(cs.get("raw_accelerators")) is not int or cs["raw_accelerators"] != raw_accels:
+            refusals.append("capacity_summary.raw_accelerators disagrees with physical inventory")
+        if not isinstance(cs.get("currency"), str) or not re.fullmatch("[A-Z]{3}", cs["currency"]):
+            refusals.append("invalid capacity_summary.currency")
+        if not refusals:
+            useful = round(raw_accels * egf, 2)
+            if _check_finite_number(cs.get("useful_accelerators"), "useful") or cs["useful_accelerators"] != useful:
+                refusals.append("useful_accelerators disagrees with inventory and goodput")
+            if egf > 0 and cs.get("cost_per_useful_accel_hour") != round(cs["raw_price_per_accel_hour"] / egf, 4):
+                refusals.append("cost_per_useful_accel_hour disagrees with price and goodput")
+
+    refusals.extend(_fixture_errors(claim, log_dir))
+    if claim.get("measurement_level") == "level1_single_leaf":
+        warnings.append("level1_single_leaf simulation excludes multi-leaf congestion")
+    warnings.append("SIMULATED preview only. No hardware observation or admission.")
+    if log_dir is None:
+        warnings.append("No fixture log directory supplied. File integrity was not checked.")
 
     if refusals:
         return ValidationResult("REFUSED", refusals, warnings)
     if degradations:
         return ValidationResult("DEGRADED", degradations, warnings)
-    return ValidationResult("QUALIFIED", ["all coherent-cluster fabric, rail, congestion, thermal, and checkpoint gates passed"], warnings)
+    return ValidationResult("QUALIFIED", ["simulated fabric checks passed"], warnings)
 
 
 def main() -> int:
@@ -216,8 +299,8 @@ def main() -> int:
     with open(args.claim_json, "r", encoding="utf-8") as f:
         claim = json.load(f)
     res = validate_claim(claim, log_dir=args.log_dir)
-    print(json.dumps({"status": res.status, "reasons": res.reasons, "warnings": res.warnings}, indent=2))
-    return 0 if res.status == "QUALIFIED" else (2 if res.status == "DEGRADED" else 1)
+    print(json.dumps(vars(res) | {"ok_for_admission": res.ok_for_admission}, indent=2))
+    return 0 if res.status in ("QUALIFIED", "CONTRACT_VALID") else (2 if res.status == "DEGRADED" else 1)
 
 
 if __name__ == "__main__":

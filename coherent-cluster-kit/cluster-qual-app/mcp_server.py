@@ -28,12 +28,12 @@ from pricing_engine import price_coherent_cluster
 TOOLS = [
     {
         "name": "qualify_fabric",
-        "description": "Validate a fabric-qualification/v1.1 claim fail-closed across scale-up, scale-out (IB/RoCE/UE), congestion, rail affinity, thermal throttling, and checkpoint-storage bandwidth.",
+        "description": "Validate a canonical v1 contract or preview a SIMULATED kit scenario across scale-up, scale-out (IB/RoCE/UE), congestion, rail affinity, thermal throttling, and checkpoint-storage bandwidth.",
         "inputSchema": {
             "type": "object",
             "required": ["claim"],
             "properties": {
-                "claim": {"type": "object", "description": "fabric-qualification/v1.1 JSON object"}
+                "claim": {"type": "object", "description": "canonical v1 claim or simulated kit scenario"}
             },
         },
     },
@@ -52,7 +52,7 @@ TOOLS = [
     },
     {
         "name": "export_k8s_topology",
-        "description": "Export Kubernetes v1.34 GA DRA DeviceClass/ResourceClaimTemplate and Kueue Topology CRD manifests for a QUALIFIED coherent cluster.",
+        "description": "Preview SIMULATED Kubernetes v1.34 GA DRA DeviceClass/ResourceClaimTemplate and Kueue Topology CRD manifests for a QUALIFIED coherent cluster.",
         "inputSchema": {
             "type": "object",
             "required": ["claim"],
@@ -90,7 +90,7 @@ def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
         try:
             if name == "qualify_fabric":
                 res = validate_claim(args.get("claim"))
-                payload = {"status": res.status, "reasons": res.reasons, "warnings": res.warnings}
+                payload = asdict(res) | {"ok_for_admission": res.ok_for_admission}
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
@@ -103,7 +103,7 @@ def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
                 quote = price_coherent_cluster(
                     args.get("claim"),
                     target_currency=args.get("target_currency", "USD"),
-                    allow_degraded=bool(args.get("allow_degraded", False)),
+                    allow_degraded=args.get("allow_degraded", False),
                 )
                 return {
                     "jsonrpc": "2.0",

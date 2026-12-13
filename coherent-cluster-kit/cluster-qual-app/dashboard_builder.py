@@ -7,7 +7,7 @@ Displays all dry-run scenarios, calibration residuals, and multi-currency cost p
 
 from __future__ import annotations
 
-import html
+from pathlib import Path
 import json
 import os
 import sys
@@ -31,12 +31,14 @@ def build_dashboard(out_html: str) -> str:
             rows.append(claim)
 
     cal_path = os.path.join(ROOT, "calibration", "calibration_report.json")
-    cal_data = json.load(open(cal_path, "r", encoding="utf-8")) if os.path.isfile(cal_path) else {"results": []}
+    cal_data = json.loads(Path(cal_path).read_text(encoding="utf-8")) if os.path.isfile(cal_path) else {"results": []}
 
     svg_path = os.path.join(os.path.dirname(__file__), "assets", "shared-mark-dark.svg")
-    star_svg = open(svg_path, "r", encoding="utf-8").read() if os.path.isfile(svg_path) else ""
+    star_svg = Path(svg_path).read_text(encoding="utf-8") if os.path.isfile(svg_path) else ""
 
-    payload_json = json.dumps({"clusters": rows, "calibration": cal_data, "fx": FX_RATES_2026_12_08})
+    # Only project the original rows. The legacy summary label is not an evidence class.
+    payload_json = json.dumps({"clusters": rows, "calibration": {"results": cal_data.get("results", [])},
+                               "fx": FX_RATES_2026_12_08})
     page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -71,18 +73,20 @@ def build_dashboard(out_html: str) -> str:
 <body>
 <header>
   <div class="brand">{star_svg}<span>DIMAGGI AI — COHERENT-CLUSTER QUALIFICATION</span></div>
-  <div class="sub">Schema: fabric-qualification/v1.1 &middot; Dry-Run Fixtures &amp; Calibrated Anchors</div>
+  <div class="sub">SIMULATED &middot; Offline previews only &middot; No hardware observations</div>
 </header>
 <main id="main-content">
   <div class="controls">
     <label for="currency">Display Currency (FX as of 2026-12-08):</label>
     <select id="currency"><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="AED">AED</option></select>
   </div>
-  <h2>Cluster Qualification Cards (Raw vs. Useful Accelerator-Hours)</h2>
+  <h2>Simulated cluster capacity and cost</h2>
   <div id="cards" class="grid"></div>
-  <h2>Published Model Calibration Residuals (Pre-Registered &le; 15% Band)</h2>
+  <h2>Frozen calibration residuals (pre-registered &le; 15% band)</h2>
+  <p>Both MFU estimates miss the band. The ETTR anchor is the lower boundary of a reported range.
+     These comparisons use external reference values and simulated predictions.</p>
   <table>
-    <thead><tr><th>Anchor</th><th>Model</th><th>Metric</th><th>Measured</th><th>Predicted</th><th>Residual</th><th>Rel. Error</th><th>Status</th></tr></thead>
+    <thead><tr><th>Anchor</th><th>Model</th><th>Metric</th><th>Reference</th><th>Simulated</th><th>Residual</th><th>Rel. Error</th><th>Status</th></tr></thead>
     <tbody id="cal-body"></tbody>
   </table>
 </main>
@@ -96,16 +100,21 @@ function render() {{
   cards.innerHTML = '';
   for (const c of DATA.clusters) {{
     const cs = c.capacity_summary;
-    const rawP = (cs.raw_price_per_accel_hour * fx).toFixed(2);
-    const useP = cs.cost_per_useful_accel_hour ? (cs.cost_per_useful_accel_hour * fx).toFixed(2) : 'REFUSED';
     const div = document.createElement('div');
     div.className = 'card';
+    if (c.verdict.status === 'REFUSED' || !cs) {{
+      div.textContent = c.cluster_identity.cluster_name + ' · SIMULATED · REFUSED — ' + c.verdict.reasons.join(' · ');
+      cards.appendChild(div);
+      continue;
+    }}
+    const rawP = (cs.raw_price_per_accel_hour * fx).toFixed(2);
+    const useP = cs.cost_per_useful_accel_hour ? (cs.cost_per_useful_accel_hour * fx).toFixed(2) : 'REFUSED';
     div.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center">
         <h3>${{c.cluster_identity.cluster_name}}</h3>
         <span class="badge ${{c.verdict.status}}">${{c.verdict.status}}</span>
       </div>
-      <div class="sub">${{c.cluster_identity.raw_accelerators}} &times; ${{c.cluster_identity.accelerator_model}} (${{c.scale_out.fabric_type}})</div>
+      <div class="sub">SIMULATED &middot; ${{c.cluster_identity.raw_accelerators}} &times; ${{c.cluster_identity.accelerator_model}} (${{c.scale_out.fabric_type}})</div>
       <div class="metric">${{cur}} ${{useP}} <span class="sub">/ useful GPU-hr</span></div>
       <div class="sub">Raw sticker: ${{cur}} ${{rawP}}/hr &middot; Goodput: ${{(cs.effective_goodput_factor*100).toFixed(0)}}% &middot; Useful GPUs: ${{cs.useful_accelerators}}</div>
       <div class="sub" style="margin-top:8px">${{c.verdict.reasons.join(' · ')}}</div>

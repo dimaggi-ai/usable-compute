@@ -4,8 +4,8 @@
 Supports:
   --dry-run --scenario <name>  Run deterministic offline fixture scenarios (CPU-only)
                                emitting raw logs, SHA-256 manifest, fabric-qualification/v1.1
-                               JSON claim, and buyer-ready QUALIFICATION_REPORT.md.
-  --print-live-commands        Print exact read-only / non-destructive commands to execute
+                               JSON claim, and simulated QUALIFICATION_REPORT.md.
+  --print-live-commands        Print a proposed command list for authorized review
                                on a real InfiniBand/RoCE cluster (nccl-tests, ib_write_bw,
                                perfquery/ethtool -S, nvidia-smi topo -m, dcgmi dmon, fio).
 """
@@ -13,17 +13,18 @@ Supports:
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
-from datetime import date
+from datetime import datetime, timezone
 from typing import Any
 
 from fabric_validator import validate_claim
 
 DRY_RUN_SCENARIOS: dict[str, dict[str, Any]] = {
     "coherent-ib-h100-pass": {
-        "evidence_class": "measured",
+        "evidence_class": "SIMULATED",
         "measurement_level": "level2_multi_leaf",
         "cluster_name": "synthetic-neocloud-ib-4node",
         "site_id": "eu-west-dc1-hall-a",
@@ -66,7 +67,7 @@ DRY_RUN_SCENARIOS: dict[str, dict[str, Any]] = {
         "not_measured": ["long-horizon 30-day hardware MTTF", "multi-hall optical failover"],
     },
     "roce-congestion-collapse": {
-        "evidence_class": "measured",
+        "evidence_class": "SIMULATED",
         "measurement_level": "level2_multi_leaf",
         "cluster_name": "synthetic-roce-oversubscribed-4node",
         "site_id": "us-east-dc2-hall-b",
@@ -109,7 +110,7 @@ DRY_RUN_SCENARIOS: dict[str, dict[str, Any]] = {
         "not_measured": ["long-horizon 30-day hardware MTTF"],
     },
     "pcie-rail-misaligned": {
-        "evidence_class": "measured",
+        "evidence_class": "SIMULATED",
         "measurement_level": "level1_single_leaf",
         "cluster_name": "synthetic-miswired-2node",
         "site_id": "us-west-dc1-rack-04",
@@ -152,7 +153,7 @@ DRY_RUN_SCENARIOS: dict[str, dict[str, Any]] = {
         "not_measured": ["multi-leaf spine oversubscription", "30-day hardware MTTF"],
     },
     "unqualified-multi-site": {
-        "evidence_class": "simulated",
+        "evidence_class": "SIMULATED",
         "measurement_level": "none",
         "cluster_name": "synthetic-regional-pool",
         "site_id": "multi-site-us-east-plus-west",
@@ -215,12 +216,12 @@ def run_dry_run(scenario_name: str, out_dir: str, as_of: str | None = None) -> d
     if scenario_name not in DRY_RUN_SCENARIOS:
         raise ValueError(f"unknown scenario {scenario_name!r}; choose from {sorted(DRY_RUN_SCENARIOS)}")
 
-    s = DRY_RUN_SCENARIOS[scenario_name]
+    s = copy.deepcopy(DRY_RUN_SCENARIOS[scenario_name])
     os.makedirs(os.path.join(out_dir, "raw_logs"), exist_ok=True)
-    as_of_date = as_of or date.today().isoformat()
+    as_of_date = datetime.now(timezone.utc).date().isoformat() if as_of is None else as_of
 
     raw_hashes: dict[str, str] = {}
-    if s["evidence_class"] == "measured":
+    if s["measurement_level"] != "none":
         logs = {
             "01_topology_rail_affinity.log": f"rail_affinity_verified={s['scale_up']['rail_affinity_verified']}\ninterconnect={s['scale_up']['interconnect']}\n",
             "02_scale_up_nccl.log": f"allreduce_busbw_gbps={s['scale_up']['measured_allreduce_busbw_gbps']}\n",
@@ -239,7 +240,7 @@ def run_dry_run(scenario_name: str, out_dir: str, as_of: str | None = None) -> d
         }
         manifest_lines = []
         for fname, content in sorted(logs.items()):
-            raw = content.encode("utf-8")
+            raw = ("evidence_class=SIMULATED\n" + content).encode("utf-8")
             with open(os.path.join(out_dir, "raw_logs", fname), "wb") as f:
                 f.write(raw)
             digest = _sha256_bytes(raw)
@@ -257,7 +258,7 @@ def run_dry_run(scenario_name: str, out_dir: str, as_of: str | None = None) -> d
     claim: dict[str, Any] = {
         "schema_version": "fabric-qualification/v1.1",
         "claim_id": f"fq-{scenario_name}-{as_of_date}",
-        "evidence_class": s["evidence_class"],
+        "evidence_class": "SIMULATED",
         "measurement_level": s["measurement_level"],
         "as_of_date": as_of_date,
         "cluster_identity": {
@@ -282,6 +283,7 @@ def run_dry_run(scenario_name: str, out_dir: str, as_of: str | None = None) -> d
             "cost_per_useful_accel_hour": useful_cost,
         },
         "provenance": {
+            "origin": "dry-run" if raw_hashes else "scenario",
             "tool_versions": {
                 "collector": "dimaggi-measurement-kit/1.1.0-dry-run",
                 "nccl_tests": "2.13.11-fixture",
@@ -291,12 +293,14 @@ def run_dry_run(scenario_name: str, out_dir: str, as_of: str | None = None) -> d
             },
             "raw_log_sha256": raw_hashes,
         },
-        "not_measured": s["not_measured"],
+        "not_measured": ["all hardware telemetry (synthetic fixture)", *s["not_measured"]],
         "verdict": {"status": "REFUSED", "reasons": []},
     }
 
     res = validate_claim(claim, log_dir=os.path.join(out_dir, "raw_logs") if raw_hashes else None)
-    claim["verdict"] = {"status": res.status, "reasons": res.reasons, "warnings": res.warnings}
+    claim["verdict"] = vars(res) | {"ok_for_admission": res.ok_for_admission}
+    if res.status == "REFUSED":
+        claim["capacity_summary"] = None
 
     claim_path = os.path.join(out_dir, "qualification_claim.json")
     with open(claim_path, "w", encoding="utf-8") as f:
@@ -306,21 +310,26 @@ def run_dry_run(scenario_name: str, out_dir: str, as_of: str | None = None) -> d
         f"# Coherent-Cluster Qualification Report: `{s['cluster_name']}`",
         "",
         f"- **Verdict:** **{res.status}**",
-        f"- **Evidence Class:** `{s['evidence_class'].upper()}` (`dry-run fixture`; not a production guarantee)",
-        f"- **Measurement Level:** `{s['measurement_level']}`",
-        f"- **As-Of Date:** `{as_of_date}`",
+        "- **Evidence class** `SIMULATED` (dry-run fixture, no live observations)",
+        f"- **Scenario level** `{s['measurement_level']}`",
+        f"- **Scenario date** `{as_of_date}`",
         f"- **Site / Coherent Fabric:** `{s['site_id']}` (`single_coherent_fabric={s['single_coherent_fabric']}`)",
         "",
-        "## Capacity & Unit Economics",
-        "",
-        "| Metric | Value |",
-        "|---|---|",
-        f"| Raw Accelerators | {raw_acc} × {s['accelerator_model']} ({s['node_count']} nodes) |",
-        f"| Effective Goodput Factor | {egf:.2f} |",
-        f"| Useful Accelerators | {useful:.2f} |",
-        f"| Raw Price | {s['currency']} {raw_price:.2f} / accel-hr |",
-        f"| **Cost per Useful Accelerator-Hour** | **{s['currency']} {useful_cost:.2f} / useful accel-hr** |",
-        "",
+    ]
+    if res.status != "REFUSED":
+        report_md.extend([
+            "## Capacity & Unit Economics",
+            "",
+            "| Metric | Value |",
+            "|---|---|",
+            f"| Raw Accelerators | {raw_acc} × {s['accelerator_model']} ({s['node_count']} nodes) |",
+            f"| Effective Goodput Factor | {egf:.2f} |",
+            f"| Useful Accelerators | {useful:.2f} |",
+            f"| Raw Price | {s['currency']} {raw_price:.2f} / accel-hr |",
+            f"| **Cost per Useful Accelerator-Hour** | **{s['currency']} {useful_cost:.2f} / useful accel-hr** |",
+            "",
+        ])
+    report_md.extend([
         "## Verdict Reasons",
         *[f"- {r}" for r in res.reasons],
         "",
@@ -328,9 +337,9 @@ def run_dry_run(scenario_name: str, out_dir: str, as_of: str | None = None) -> d
         *([f"- {w}" for w in res.warnings] or ["- None"]),
         "",
         "## Explicitly Not Measured",
-        *[f"- {nm}" for nm in s["not_measured"]],
+        *[f"- {nm}" for nm in claim["not_measured"]],
         "",
-    ]
+    ])
     with open(os.path.join(out_dir, "QUALIFICATION_REPORT.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(report_md))
 
@@ -354,7 +363,7 @@ def main() -> int:
     if args.dry_run:
         claim = run_dry_run(args.scenario, args.out_dir, as_of=args.as_of)
         print(json.dumps(claim["verdict"], indent=2))
-        return 0
+        return {"QUALIFIED": 0, "REFUSED": 1, "DEGRADED": 2}[claim["verdict"]["status"]]
 
     ap.error("Specify --dry-run or --print-live-commands (live execution requires authorized cluster environment)")
     return 2

@@ -1,0 +1,86 @@
+# Coherent Cluster Kit
+
+[S] This is an offline **SIMULATED** preview. The [collector](measurement-kit/collector.py)
+generates fixture logs. A checksum can show that bytes changed. It cannot show
+that a benchmark ran. The [validator](measurement-kit/fabric_validator.py)
+refuses measured and emulated-measured inputs, even if a client supplies a
+receipt or valid hashes. There is no trusted live capture path. A successful
+preview returns `ok_for_admission=false`.
+
+## Run the offline preview
+
+[S] Run these commands here with Python 3.12. Use a fresh output directory.
+
+```sh
+python3 measurement-kit/collector.py --dry-run --scenario coherent-ib-h100-pass --out-dir /tmp/kit-preview
+python3 measurement-kit/fabric_validator.py /tmp/kit-preview/qualification_claim.json --log-dir /tmp/kit-preview/raw_logs
+python3 cluster-qual-app/dashboard_builder.py
+```
+
+[S] The scenario date must be a calendar date no later than today in UTC.
+It dates the scenario, never an observation. Even legacy `measured_*` fields
+contain synthetic values. The [pricing](decision-fabric-bridge/pricing_engine.py)
+and [manifest](decision-fabric-bridge/k8s_dra_kueue_export.py) previews
+revalidate each request. Both accept an optional local `log_dir` for integrity
+verification. An explicit bundle must contain all five files with matching
+digests. Without it a preview makes no assertion about files on disk. RPC clients
+cannot supply local paths. A refused run withholds capacity and cost. Pricing
+a degraded simulation requires explicitly setting `allow_degraded=True`.
+
+## Check the shared v1 contract
+
+[S] Point `PYTHONPATH` to the root of a reviewed checkout containing
+[the public v1 validator](https://github.com/dimaggi-ai/usable-compute/tree/52640c43905b853aa31ac9d21f6b6d7f8204cc77/fabric).
+The kit routes unchanged v1 documents to that validator, including the
+workload requirements and site checks. Missing code or profiles fail closed.
+`CONTRACT_VALID` means only that the contract passed. A v1 document lacks
+the kit scenario inputs for pricing and export. The internal v1.1 scenario
+format has no authority to change public v1 semantics.
+
+```sh
+export PYTHONPATH=/path/to/reviewed-v1-checkout
+python3 measurement-kit/fabric_validator.py "$PYTHONPATH/fabric/examples/claim-workload-qualified.json"
+```
+
+## Run the full checks
+
+[S] Use local copies of the pinned schemas, PyYAML 6.0.3 and jsonschema 4.25.1
+for [parsed manifest tests](decision-fabric-bridge/test_pinned_manifests.py).
+The tests verify both file digests and reject the old flattened device request.
+
+- [Kubernetes v1.34.0 resource API schema](https://github.com/kubernetes/kubernetes/blob/f28b4c9efbca5c5c0af716d9f2d5702667ee8a45/api/openapi-spec/v3/apis__resource.k8s.io__v1_openapi.json)
+- [Kueue v0.21.1 Topology CRD](https://github.com/kubernetes-sigs/kueue/blob/a7e72c60ba764aac3bf3cd6867ec3deeae33fd58/config/components/crd/bases/kueue.x-k8s.io_topologies.yaml)
+
+[S] The [Kubernetes resource types](https://github.com/kubernetes/kubernetes/blob/f28b4c9efbca5c5c0af716d9f2d5702667ee8a45/staging/src/k8s.io/api/resource/v1/types.go)
+limit an allocation to 32 results and require an identifier after the domain
+in an attribute name. The preview describes one domain per claim. Its selectors
+assume the driver exposes the stated attributes. [J] Validate those assumptions,
+the CEL expressions and actual scheduling separately in an isolated API server.
+No workload, queue or live admission is configured here.
+
+[S] For historical replay, set `DIMAGGI_INFRA_REPOS_BASE` to the directory
+containing sibling checkouts of
+[the network model](https://github.com/dimaggi-ai/network-vs-more-gpus/tree/59b1d716343d537f26d2ef9a2308e6374bb02e8b)
+and [the reliability model](https://github.com/dimaggi-ai/reliability-economics/tree/16ff30c8c1ca93028964d4eaeca9514ccf03ce11).
+Keep their original directory names and use an environment with their Python dependencies.
+The tests replay into temporary directories and compare the frozen JSON.
+Without external fixtures the affected checks report a skip. A skipped run
+does not establish joined compatibility.
+
+```sh
+export K8S_DRA_SCHEMA=/path/to/apis__resource.k8s.io__v1_openapi.json
+export KUEUE_TOPOLOGY_CRD=/path/to/kueue.x-k8s.io_topologies.yaml
+export DIMAGGI_INFRA_REPOS_BASE=/path/to/siblings
+for suite in measurement-kit decision-fabric-bridge cluster-qual-app calibration; do
+  python3 -m unittest discover -s "$suite" -v || exit 1
+done
+python3 calibration/row_match.py "$DIMAGGI_INFRA_REPOS_BASE/network-vs-more-gpus"
+```
+
+[S] The [original calibration](calibration/calibration_report.json) failed.
+Its historical summary label is not an evidence grade. Predictions are simulated.
+See the [separate matching plan](calibration/ROW-MATCH-PLAN.md) and
+[qualification limits](papers/PAPER-1-COHERENT-CLUSTERS-NOT-RAW-ACCELERATORS.md).
+The [reference inventory](calibration/opensource_cluster_benchmarks.json)
+uses summaries, flags Spectrum-X as a vendor claim and sets the two Fairwater
+entries aside as unverified. Neither supplies an observed goodput value.
