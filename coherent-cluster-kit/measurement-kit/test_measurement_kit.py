@@ -2,11 +2,13 @@
 """Unit and adversarial negative-control tests for the Coherent-Cluster Measurement Kit."""
 
 import copy
+import importlib.util
 import json
 import math
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from collector import run_dry_run
 from fabric_validator import validate_claim
@@ -75,6 +77,83 @@ class MeasurementKitTests(unittest.TestCase):
             inf_claim["capacity_summary"]["effective_goodput_factor"] = math.inf
             res3 = validate_claim(inf_claim)
             self.assertEqual(res3.status, "REFUSED")
+
+
+class ScenarioBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.claim = run_dry_run("coherent-ib-h100-pass", tmp.name, as_of="2026-12-08")
+        self.logs = Path(tmp.name) / "raw_logs"
+
+    def aliases(self):
+        for path in ((), ("cluster_identity",), ("scale_up",), ("scale_out",),
+                     ("checkpoint_storage",), ("thermal_and_stragglers",),
+                     ("capacity_summary",), ("verdict",), ("provenance",),
+                     ("provenance", "tool_versions"), ("provenance", "raw_log_sha256")):
+            for key, value in (("evidenceClass", "MEASURED"), ("measurementReceipt", {"x": 123}),
+                               ("okForAdmission", True), ("extra", {"evidence_class": "SIMULATED"})):
+                edited = copy.deepcopy(self.claim)
+                obj = edited
+                for part in path:
+                    obj = obj[part]
+                obj[key] = value
+                yield ".".join((*path, key)), edited
+        for key, value in (("warnings", [{"measurementReceipt": {}}]),
+                           ("reasons", [{"evidenceClass": "MEASURED"}])):
+            yield key, dict(self.claim, verdict=dict(self.claim["verdict"], **{key: value}))
+        edited = copy.deepcopy(self.claim)
+        edited["provenance"]["tool_versions"]["collector"] = {"evidenceClass": "MEASURED"}
+        yield "collector", edited
+
+    def models(self):
+        for label in ('foo"\nbar', "device\n", "\t", "A\x00B", "A\x1bB", "A\x7f",
+                      "A\x85B", "A\u2028B", "A\u2029", "A\u202eB", "A\u200b", "  "):
+            yield label, False
+        for label in ("generic simulated accelerator", "NVIDIA H100 (SXM5) / 80GB",
+                      "MI300X+ / Rev.2_0", 'synthetic "device"', "TPU v5e – prototype"):
+            yield label, True
+
+    def test_only_declared_fields_at_every_level_then_recovery(self):
+        for name, edited in self.aliases():
+            with self.subTest(field=name):
+                result = validate_claim(edited, log_dir=self.logs)
+                self.assertEqual(result.status, "REFUSED")
+                self.assertFalse(result.ok_for_admission)
+        self.assertEqual(validate_claim(self.claim, log_dir=self.logs).status, "QUALIFIED")
+
+    def test_printable_model_labels(self):
+        for label, valid in self.models():
+            with self.subTest(model=label):
+                identity = dict(self.claim["cluster_identity"], accelerator_model=label)
+                result = validate_claim(dict(self.claim, cluster_identity=identity), log_dir=self.logs)
+                self.assertEqual(result.status, "QUALIFIED" if valid else "REFUSED")
+                self.assertFalse(result.ok_for_admission)
+
+    def test_inline_preview_can_omit_optional_metadata(self):
+        inline = copy.deepcopy(self.claim)
+        for name in ("verdict", "provenance", "measurement_level", "thermal_and_stragglers"):
+            del inline[name]
+        del inline["cluster_identity"]["node_inventory"]
+        self.assertEqual(validate_claim(inline).status, "QUALIFIED")
+        self.assertEqual(validate_claim(dict(inline, provenance={"origin": "scenario"})).status, "QUALIFIED")
+
+    @unittest.skipUnless(importlib.util.find_spec("jsonschema"), "schema checks need jsonschema")
+    def test_export_schema_is_closed_and_agrees_on_printable_models(self):
+        import jsonschema
+        path = Path(__file__).parent / "schema" / "fabric-qualification.v1.1.schema.json"
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator.check_schema(schema)
+        validator = jsonschema.Draft202012Validator(schema)
+        validator.validate(self.claim)
+        for name, edited in self.aliases():
+            with self.subTest(field=name):
+                self.assertFalse(validator.is_valid(edited))
+        for label, valid in self.models():
+            with self.subTest(model=label):
+                identity = dict(self.claim["cluster_identity"], accelerator_model=label)
+                self.assertEqual(validator.is_valid(dict(self.claim, cluster_identity=identity)), valid)
+        validator.validate(self.claim)
 
 
 if __name__ == "__main__":

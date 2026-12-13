@@ -2,8 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dimaggi.ai/schemas/fabric-qualification/v1.1",
   "title": "Internal simulated kit scenario (v1.1)",
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 }
+  },
   "description": "Simulation only. Does not confer admission or measurement. Counts capacity only inside a dated, verified scale-up, scale-out, and checkpoint-storage fabric. Never aggregates multi-site inventory as one fabric.",
   "type": "object",
+  "additionalProperties": false,
   "required": [
     "schema_version",
     "claim_id",
@@ -30,12 +34,18 @@
     "as_of_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
     "cluster_identity": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["cluster_name", "site_id", "single_coherent_fabric", "accelerator_model", "raw_accelerators", "node_count"],
       "properties": {
         "cluster_name": { "type": "string", "minLength": 1 },
         "site_id": { "type": "string", "minLength": 1 },
         "single_coherent_fabric": { "type": "boolean" },
-        "accelerator_model": { "type": "string", "minLength": 1 },
+        "accelerator_model": {
+          "type": "string",
+          "description": "Nonblank printable single-line device label. Punctuation is allowed.",
+          "pattern": "\\S",
+          "not": { "pattern": "[\\u0000-\\u001F\\u007F-\\u00A0\\u00AD\\u061C\\u1680\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u206F\\u3000\\uD800-\\uDFFF\\uFEFF]" }
+        },
         "raw_accelerators": { "type": "integer", "minimum": 1 },
         "node_count": { "type": "integer", "minimum": 1 },
         "node_inventory": { "type": "array", "items": { "type": "string" } }
@@ -43,6 +53,7 @@
     },
     "scale_up": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["interconnect", "domain_size_accelerators", "nominal_bw_gbps_per_accel", "rail_affinity_verified"],
       "properties": {
         "interconnect": { "enum": ["nvlink_nvswitch", "tpu_ici_ocs", "ualink", "pcie_only", "none"] },
@@ -54,6 +65,7 @@
     },
     "scale_out": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["fabric_type", "bw_gbps_per_accel", "oversubscription_ratio", "topology", "congestion_control", "failure_domains"],
       "properties": {
         "fabric_type": { "enum": ["infiniband", "roce_v2", "ultra_ethernet", "ocs_direct", "ethernet_tcp_only", "none"] },
@@ -68,6 +80,7 @@
     },
     "checkpoint_storage": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["storage_tier", "nominal_bw_gbps_per_accel", "shared_with_collectives"],
       "properties": {
         "storage_tier": { "type": "string", "minLength": 1 },
@@ -78,6 +91,7 @@
     },
     "thermal_and_stragglers": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "sustained_burn_minutes": { "type": "number", "minimum": 0 },
         "throttle_events": { "type": "integer", "minimum": 0 },
@@ -86,6 +100,7 @@
     },
     "capacity_summary": {
       "type": ["object", "null"],
+      "additionalProperties": false,
       "required": ["raw_accelerators", "effective_goodput_factor", "useful_accelerators", "currency", "raw_price_per_accel_hour", "cost_per_useful_accel_hour"],
       "properties": {
         "raw_accelerators": { "type": "integer", "minimum": 1 },
@@ -98,9 +113,31 @@
     },
     "provenance": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "tool_versions": { "type": "object" },
-        "raw_log_sha256": { "type": "object" }
+        "origin": { "enum": ["dry-run", "scenario"] },
+        "tool_versions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "collector": { "type": "string" },
+            "nccl_tests": { "type": "string" },
+            "perftest": { "type": "string" },
+            "dcgm": { "type": "string" },
+            "fio": { "type": "string" }
+          }
+        },
+        "raw_log_sha256": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "01_topology_rail_affinity.log": { "$ref": "#/$defs/digest" },
+            "02_scale_up_nccl.log": { "$ref": "#/$defs/digest" },
+            "03_scale_out_congestion.log": { "$ref": "#/$defs/digest" },
+            "04_thermal_stragglers.log": { "$ref": "#/$defs/digest" },
+            "05_checkpoint_contention.log": { "$ref": "#/$defs/digest" }
+          }
+        }
       }
     },
     "not_measured": {
@@ -110,12 +147,14 @@
     },
     "verdict": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["status", "reasons", "evidence_class", "ok_for_admission"],
       "properties": {
         "evidence_class": { "const": "SIMULATED" },
         "ok_for_admission": { "const": false },
         "status": { "enum": ["QUALIFIED", "DEGRADED", "REFUSED"] },
-        "reasons": { "type": "array", "items": { "type": "string" } }
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "warnings": { "type": "array", "items": { "type": "string" } }
       }
     }
   }

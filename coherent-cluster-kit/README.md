@@ -46,6 +46,19 @@ kit logs to verify. An offline v1.1 scenario must list nonblank limitations.
 Its congestion ratio must be in [0, 1] when present. A single node still needs
 a declared qualifying scale-out fabric with positive bandwidth.
 
+[S] The [v1.1 export schema](measurement-kit/schema/fabric-qualification.v1.1.schema.json)
+declares the allowed keys for each record, including the collector's tool
+versions, fixture digests and verdict warnings. The offline validator uses the
+same field list. Keep the schema beside the validator. Unknown fields such as
+`evidenceClass` and `measurementReceipt` cause refusal even inside a nested
+record. An inline simulation may omit the verdict. The collector generates
+it after validation, and consumers recheck the supplied scenario.
+
+[S] Accelerator models must be nonblank, printable single-line labels.
+Spaces, slashes and printable punctuation are supported. The [DRA preview](decision-fabric-bridge/k8s_dra_kueue_export.py)
+quotes a generic model as a JSON string within its selector. A label cannot
+turn a simulation into an observation or authorize admission.
+
 ```sh
 export PYTHONPATH=/path/to/reviewed-v1-checkout
 python3 measurement-kit/fabric_validator.py "$PYTHONPATH/fabric/examples/claim-workload-qualified.json"

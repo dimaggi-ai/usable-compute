@@ -13,6 +13,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +165,43 @@ def _valid_date(raw, reference_date):
         return False
 
 
+@lru_cache(maxsize=1)
+def _scenario_schema():
+    # The collector and validator ship with this local file, including in Docker.
+    source = Path(__file__).parent / "schema" / "fabric-qualification.v1.1.schema.json"
+    return json.loads(source.read_text(encoding="utf-8"))
+
+
+def _scenario_field_error(value, spec, path="claim"):
+    """Use the export schema's field names without requiring a JSON Schema engine.
+
+    Validate only supplied fields here. An inline scenario can omit the generated
+    verdict, and the collector computes its verdict *after* checking the inputs.
+    """
+    if "properties" in spec:
+        if value is None and "null" in spec["type"]:
+            return None
+        if not isinstance(value, dict):
+            return f"{path} must be an object"
+        for key, child in value.items():
+            if not isinstance(key, str) or key not in spec["properties"]:
+                return f"undeclared v1.1 field in {path}"
+            error = _scenario_field_error(child, spec["properties"][key], f"{path}.{key}")
+            if error:
+                return error
+    elif "items" in spec:
+        # All v1.1 arrays hold text. Never accept an embedded record as a label.
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            return f"{path} must be an array of strings"
+    elif isinstance(value, (dict, list, tuple)):
+        return f"{path} must be a scalar"
+    elif spec.get("type") == "string" and not isinstance(value, str):
+        return f"{path} must be a string"
+    elif "enum" in spec and value not in spec["enum"]:
+        return f"unsupported {path}"
+    return None
+
+
 def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
                    reference_date: dt.date | None = None) -> ValidationResult:
     """Check eligibility for simulation. A passing fixture cannot authorize admission."""
@@ -178,6 +216,13 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
         if claim.get("schema") != "fabric-qualification/v1":
             return ValidationResult("REFUSED", ["unsupported public schema"])
         return _canonical_v1(claim, log_dir, reference_date)
+
+    try:
+        field_error = _scenario_field_error(claim, _scenario_schema())
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return ValidationResult("REFUSED", ["local v1.1 field schema unavailable or invalid"])
+    if field_error:
+        return ValidationResult("REFUSED", [field_error])
     limitations = claim.get("not_measured")
     if (not isinstance(limitations, list) or not limitations
             or any(not isinstance(note, str) or not note.strip() for note in limitations)):
@@ -217,6 +262,9 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
     for key in ("site_id", "cluster_name", "accelerator_model"):
         if not isinstance(ci.get(key), str) or not ci[key].strip():
             refusals.append(f"missing cluster_identity.{key}")
+    model = ci.get("accelerator_model")
+    if isinstance(model, str) and not model.isprintable():
+        refusals.append("cluster_identity.accelerator_model must be a printable single-line label")
     inventory = ci.get("node_inventory")
     if inventory is not None and (not isinstance(inventory, list)
             or not all(isinstance(n, str) and n.strip() for n in inventory)
