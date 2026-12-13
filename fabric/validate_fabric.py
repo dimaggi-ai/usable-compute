@@ -84,7 +84,8 @@ REFERENCE_DATE = None
 
 
 def _reference_date():
-    return REFERENCE_DATE or dt.datetime.now(dt.timezone.utc).date()
+    today = dt.datetime.now(dt.timezone.utc).date()
+    return min(REFERENCE_DATE, today) if REFERENCE_DATE is not None else today
 
 
 _STRICT_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -101,6 +102,26 @@ def _date_ok(value):
         return dt.date.fromisoformat(value) <= _reference_date()
     except ValueError:
         return False
+
+
+def _parse_reference_date(value):
+    error = "use YYYY-MM-DD on or before today (UTC)"
+    try:
+        day = dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(error) from exc
+    if day.isoformat() != value or day > dt.datetime.now(dt.timezone.utc).date():
+        raise argparse.ArgumentTypeError(error)
+    return day
+
+
+def _source_errors(path, entry):
+    errors = []
+    if not isinstance(entry.get("source"), str) or not entry["source"].strip():
+        errors.append(f"provenance[{path}].source: must be non-empty")
+    if not _date_ok(entry.get("as_of")):
+        errors.append(f"provenance[{path}].as_of: must be an ISO date, not after the reference date")
+    return errors
 
 
 def validate_profile(doc):
@@ -123,17 +144,15 @@ def validate_profile(doc):
         if not isinstance(entry, dict):
             errors.append(f"provenance[{path}]: missing")
             continue
-        if not isinstance(entry.get("source"), str) or not entry["source"].strip():
-            errors.append(f"provenance[{path}].source: must be non-empty")
-        if not _date_ok(entry.get("as_of")):
-            errors.append(f"provenance[{path}].as_of: must be an ISO date, not after the reference date")
+        errors += _source_errors(path, entry)
+    checked = {f"{section}.{field}" for section, field in REQUIRED}
     storage = doc.get("storage")
     if not isinstance(storage, dict) or "checkpoint_bandwidth_gbps_per_accelerator" not in storage:
         errors.append("storage.checkpoint_bandwidth_gbps_per_accelerator: must be present (a number, or null with a note)")
     else:
         bw = storage["checkpoint_bandwidth_gbps_per_accelerator"]
         if bw is None:
-            if not storage.get("note"):
+            if not isinstance(storage.get("note"), str) or not storage["note"].strip():
                 errors.append("storage: a null checkpoint bandwidth needs a note saying why")
         else:
             errors += _num_errors("storage.checkpoint_bandwidth_gbps_per_accelerator", bw)
@@ -142,12 +161,19 @@ def validate_profile(doc):
             if not isinstance(entry, dict):
                 errors.append(f"provenance[{path}]: missing (a stated checkpoint bandwidth needs a dated source)")
             else:
-                if not isinstance(entry.get("source"), str) or not entry["source"].strip():
-                    errors.append(f"provenance[{path}].source: must be non-empty")
-                if not _date_ok(entry.get("as_of")):
-                    errors.append(f"provenance[{path}].as_of: must be an ISO date, not after the reference date")
-    if not isinstance(doc.get("failure_domains"), list) or not doc["failure_domains"]:
+                errors += _source_errors(path, entry)
+            checked.add(path)
+    # Additional dated sources can affect the oldest date reported by consumers.
+    for path, entry in prov.items():
+        if not isinstance(path, str):
+            errors.append("provenance: keys must be strings")
+        elif path not in checked and isinstance(entry, dict) and "as_of" in entry:
+            errors += _source_errors(path, entry)
+    domains = doc.get("failure_domains")
+    if not isinstance(domains, list) or not domains:
         errors.append("failure_domains: must be a non-empty list")
+    elif any(not isinstance(d, str) or not d.strip() for d in domains):
+        errors.append("failure_domains: entries must be non-blank strings")
     return errors
 
 
@@ -254,6 +280,8 @@ def _requirements_error(req):
     for key, (ok, want) in checks.items():
         if key in req and not ok(req[key]):
             return "bad_value", f"{key} must be {want} (not a boolean, magnitude <= 1e15)"
+    if any(not isinstance(k, str) for k in req):
+        return "unknown_key", "requirement keys must be strings"
     unknown = sorted(k for k in req if k not in REQUIRED_REQUIREMENTS + OPTIONAL_REQUIREMENTS)
     if unknown:
         return "unknown_key", f"unknown requirement keys {unknown}"
@@ -322,6 +350,8 @@ def _resolve_fabric(fabric, profiles, where):
     perr = validate_profile(profile)
     if perr:
         return None, [f"{label}: {e}" for e in perr]
+    if isinstance(fabric, str) and profile["id"] != fabric:
+        return None, [f"{label}: id does not match the requested fabric"]
     return profile, []
 
 
@@ -345,10 +375,12 @@ def _site_claims(doc, acc, sites, profiles):
         where = f"site_claims[{i}]"
         if not isinstance(sub, dict):
             errors.append(f"{where}: must be an object")
+            fabrics.append((where, None))
             continue
         if "workload_requirements" in sub:
             carries.append(i)
-        extra = sorted(k for k in sub if k not in SITE_CLAIM_KEYS and k != "workload_requirements")
+        extra = sorted(k if isinstance(k, str) else "<non-string>" for k in sub
+                       if k not in SITE_CLAIM_KEYS and k != "workload_requirements")
         if extra:
             errors.append(f"{where}: unknown keys {extra}")
         site = sub.get("site")
@@ -459,12 +491,20 @@ def validate_document(doc, profiles):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--profiles", default=str(Path(__file__).with_name("profiles")))
-    ap.add_argument("--as-of", type=dt.date.fromisoformat, default=None,
-                    help="reference date (YYYY-MM-DD); dates after it are refused. Default: today (UTC)")
+    ap.add_argument("--as-of", type=_parse_reference_date, default=None,
+                    help="cutoff date in YYYY-MM-DD format, at most today (UTC)")
     ap.add_argument("documents", nargs="+")
     args = ap.parse_args(argv)
     global REFERENCE_DATE
+    previous = REFERENCE_DATE
     REFERENCE_DATE = args.as_of
+    try:
+        return _validate_files(args)
+    finally:
+        REFERENCE_DATE = previous
+
+
+def _validate_files(args):
     profiles = load_profiles(args.profiles)
     report = {}
     for d in args.documents:

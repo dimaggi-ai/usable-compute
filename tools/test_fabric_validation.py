@@ -3,6 +3,7 @@ import copy
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,6 +25,31 @@ def claim(**kw):
 
 
 class Profiles(unittest.TestCase):
+    def test_note_and_domain_names_require_text(self):
+        for value in ("", "  ", True, 123, ["x"]):
+            doc = profile()
+            doc["storage"]["note"] = value
+            with self.subTest(note=value):
+                self.assertTrue(any("needs a note" in e for e in vf.validate_profile(doc)))
+            doc["storage"]["note"] = "No published rate."
+            doc["failure_domains"].append(value)
+            with self.subTest(domain=value):
+                self.assertTrue(any("failure_domains" in e for e in vf.validate_profile(doc)))
+            doc["failure_domains"] = ["rack"]
+            self.assertEqual(vf.validate_profile(doc), [])
+
+    def test_optional_dated_entries_cannot_cite_missing_or_future_sources(self):
+        doc = profile()
+        for key in ("extra", "storage.checkpoint_bandwidth_gbps_per_accelerator"):
+            entry = {"source": " ", "as_of": "2024-02-29"}
+            doc["provenance"][key] = entry
+            with self.subTest(key=key):
+                self.assertTrue(any(key + "].source" in e for e in vf.validate_profile(doc)))
+                entry.update(source="scenario", as_of="2999-01-01")
+                self.assertTrue(any(key + "].as_of" in e for e in vf.validate_profile(doc)))
+                entry["as_of"] = "2024-02-29"
+                self.assertEqual(vf.validate_profile(doc), [])
+
     def test_shipped_profiles_validate(self):
         self.assertEqual(len(PROFILES), 3)
         for p in PROFILES:
@@ -160,6 +186,33 @@ class Claims(unittest.TestCase):
         receipt = {"source": "run log", "as_of": "2999-01-01", "cluster_id": "c1", "run_id": "r1"}
         errs = vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=receipt), self.profiles)
         self.assertTrue(any("not after the reference date" in e for e in errs), errs)
+
+    def test_reference_date_cannot_admit_future_provenance(self):
+        today = vf.dt.datetime.now(vf.dt.timezone.utc).date()
+        future = today + vf.dt.timedelta(days=1)
+        doc = profile()
+        for entry in doc["provenance"].values():
+            entry["as_of"] = future.isoformat()
+        try:
+            vf.REFERENCE_DATE = future
+            with self.subTest(path="library"):
+                self.assertTrue(vf.validate_profile(doc))
+        finally:
+            vf.REFERENCE_DATE = None
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.json"
+            path.write_text(json.dumps(doc))
+            cli = [sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), "--as-of"]
+            for value in (today.strftime("%Y%m%d"), "2024-W01-1", "2099-01-01", future.isoformat()):
+                with self.subTest(value=value):
+                    run = subprocess.run([*cli, value, str(path)], text=True, capture_output=True)
+                    self.assertEqual(run.returncode, 2, run.stdout)
+                    self.assertIn("--as-of", run.stderr)
+            for entry in doc["provenance"].values():
+                entry["as_of"] = today.isoformat()
+            path.write_text(json.dumps(doc))
+            run = subprocess.run([*cli, today.isoformat(), str(path)], text=True, capture_output=True)
+            self.assertEqual(run.returncode, 0, run.stdout)
 
     def test_reference_date_can_be_pinned(self):
         p = profile()
@@ -412,6 +465,40 @@ class WorkloadContractV1(unittest.TestCase):
                         errors = errors[1:]
                     self.assertEqual(len(errors), 1, errors)
                     self.assertTrue(errors[0].startswith(prefix), errors)
+
+    def test_non_object_stays_in_site_order(self):
+        req = dict(self.vectors["base"]["requirements"], min_scale_out_gbps_per_accel=50)
+        for later in ("gb300-nvl72-800g", "hgx-h100-8gpu-400g-roce"):
+            doc = multi_site(workload_requirements=req)
+            doc["site_claims"][0] = "not-a-dict"
+            doc["site_claims"][1]["fabric"] = later
+            with self.subTest(later=later):
+                errs = vf.validate_claim(doc, self.profiles)
+                self.assertTrue(errs[0].startswith("fabric_invalid: workload_requirements: site 'site_claims[0]':"), errs)
+                self.assertEqual(errs[1:], ["site_claims[0]: must be an object"])
+                doc["workload_requirements"] = None
+                self.assertTrue(vf.validate_claim(doc, self.profiles)[0].startswith("empty_requirements:"))
+
+    def test_profile_mapping_must_match_the_requested_id(self):
+        p = profile("hgx-h100-8gpu-400g-roce")
+        wrong_name = "gb300-nvl72-800g"
+        req = dict(self.vectors["base"]["requirements"], min_scale_out_gbps_per_accel=50)
+        doc = claim(fabric=wrong_name, workload_requirements=req)
+        errs = vf.validate_claim(doc, {wrong_name: p})
+        self.assertTrue(errs and errs[0].startswith("fabric_invalid:"), errs)
+        self.assertIn("id", errs[1])
+        doc["fabric"] = p["id"]
+        self.assertEqual(vf.validate_claim(doc, {p["id"]: p}), [])
+
+    def test_unknown_keys_of_mixed_types_do_not_raise(self):
+        fabric = self.vectors["base"]["fabric"]
+        for key in (1, 10**5000, None):
+            req = {key: 1, "foo": 1}
+            with self.subTest(key_type=type(key)):
+                self.assertEqual(vf.check_workload_requirements(fabric, req), (False, "unknown_key"))
+                doc = multi_site()
+                doc["site_claims"][0].update(req)
+                self.assertTrue(vf.validate_claim(doc, self.profiles)[0].startswith("site_claims[0]: unknown keys"))
 
     def test_unresolved_site_is_not_dropped_from_workload_order(self):
         req = dict(self.vectors["base"]["requirements"], min_scale_out_gbps_per_accel=50)

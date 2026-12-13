@@ -27,13 +27,13 @@ python3 -m unittest discover -s tools -p 'test_*.py'
 
 ## Rules the validator enforces
 
-- **Profiles.** Every required number needs a non-empty `source` and an ISO `as_of` date no later than the reference date (today in UTC, or `--as-of YYYY-MM-DD`):
+- **Profiles.** Every required number needs a non-empty `source` and an ISO `as_of` date. Additional dated entries also need a source. The default cutoff is today in UTC. Use `--as-of YYYY-MM-DD` to choose an earlier date. The CLI refuses future cutoffs.
   - scale-up domain size and bandwidth;
   - scale-out bandwidth per accelerator;
   - oversubscription (≥ 1);
   - `max_accelerators_per_fabric`.
 
-  Values must be finite, positive and of the right type. Storage checkpoint bandwidth must be present: either a number with its own dated provenance entry (`storage.checkpoint_bandwidth_gbps_per_accelerator`), or `null` with a note saying why. Today only `hgx-h100-8gpu-400g-roce` states one: 0.977 Gbit/s per GPU, derived from the 2 TB/s sustained storage throughput that the Llama 3 paper reports for its 16K-GPU cluster (§3.3.1). The NVL72-class profiles stay `null` until a source is found. Failure domains must be listed.
+  Values must be finite, positive and of the right type. Storage checkpoint bandwidth must be present: either a number with its own dated provenance entry (`storage.checkpoint_bandwidth_gbps_per_accelerator`), or `null` with a non-blank text note explaining why. Today only `hgx-h100-8gpu-400g-roce` states one: 0.977 Gbit/s per GPU, derived from the 2 TB/s sustained storage throughput that the Llama 3 paper reports for its 16K-GPU cluster (§3.3.1). The NVL72-class profiles stay `null` until a source is found. Each failure domain needs a name. When a caller supplies a profile map, each requested key must match the profile’s `id`.
 - **Dates and numbers.** Every `as_of` is a strict `YYYY-MM-DD` string (not `20240731` or `2024-W01`), no later than the reference date. Integer fields (`domain_size`, `max_accelerators_per_fabric`) refuse floats such as `18432.0`. Any number whose magnitude exceeds 10^15 (for example `10**400`) is refused, never raised as an exception.
 - **Claims.** A capacity figure states `sites` (a positive integer) and a boolean `single_fabric`. It is rejected when:
   - either is missing, or `single_fabric` is not a boolean (`0`, `null` and `"false"` are refused);
