@@ -21,6 +21,7 @@ from hotswap_controller import (  # noqa: E402
     FABRIC_ASSUMPTIONS_DATE,
     HotSwapState,
     HotSwapStateMachine,
+    _reserve_costs,
     size_hotswap_pool,
     verify_receipt_chain,
 )
@@ -39,6 +40,18 @@ def _roce_profile() -> dict:
 
 
 class TestDimaggiReserve(unittest.TestCase):
+    def test_costs_are_monotone_across_display_precision_boundaries(self) -> None:
+        # One active node, one spare. Overhead equals the base unit cost.
+        for pivot in (1e-6, 2e-6, 1.0):
+            prices = (math.nextafter(pivot, 0.0), pivot, math.nextafter(pivot, math.inf))
+            costs = [_reserve_costs(price, 0.75, 1, 1) for price in prices]
+            with self.subTest(pivot=pivot):
+                for component in zip(*costs):
+                    self.assertEqual(list(component), sorted(component))
+                for price, result in zip(prices, costs):
+                    unit = price / 0.75
+                    self.assertEqual(result, (price, unit, 2 * unit, unit))
+
     def test_cost_range_refusal_and_recovery(self) -> None:
         inputs = dict(
             coherent_nodes=8, gpus_per_node=8, target_availability_nines=4,
@@ -49,7 +62,11 @@ class TestDimaggiReserve(unittest.TestCase):
         for price in (sys.float_info.max, 1.5e308, math.ulp(0.0)):
             with self.subTest(price=price), self.assertRaisesRegex(ValueError, "raw_price_per_gpu_hr"):
                 size_hotswap_pool(**inputs, raw_price_per_gpu_hr=price)
-        for price in (1e308, 1.2e308, 1e-310, 1e-8, 3.5):
+        # Here the overhead is the smallest component. It crosses one
+        # microdollar at a different raw price from the one-spare example.
+        boundary = 1e-6 * 0.94 * 8 / 3
+        for price in (1e308, 1.2e308, 1e-310, 1e-8, 3.5,
+                      math.nextafter(boundary, 0.0), boundary, math.nextafter(boundary, math.inf)):
             with self.subTest(price=price):
                 plan = size_hotswap_pool(**inputs, raw_price_per_gpu_hr=price)
                 self.assertEqual(plan["total_raw_gpus"], 88)
@@ -61,8 +78,7 @@ class TestDimaggiReserve(unittest.TestCase):
                                     ("reserve_overhead_per_useful_gpu_hr", 3/8)):
                     expected = price / 0.94 * factor
                     self.assertGreater(plan[key], 0)
-                    atol = 5e-7 if price == 3.5 else 0.0
-                    self.assertTrue(math.isclose(plan[key], expected, rel_tol=1e-12, abs_tol=atol))
+                    self.assertTrue(math.isclose(plan[key], expected, rel_tol=1e-12))
 
     def test_normal_hotswap_cutover_reaches_complete(self) -> None:
         sm = HotSwapStateMachine(cluster_id="cluster-ib-01")

@@ -204,10 +204,9 @@ def _reserve_costs(raw_price: float, goodput: float, nodes: int, spares: int) ->
         raise ValueError(error) from exc
     if any(not math.isfinite(value) or value <= 0 for value in costs):
         raise ValueError(error)
-    # Preserve small positive unit prices when six decimals would hide them.
-    if min(costs) < 1e-6:
-        return costs
-    return tuple(round(value, 6) for value in costs)
+    # Leave rounding to the display. Switching precision at a price threshold
+    # can make a higher price appear cheaper.
+    return costs
 
 
 def size_hotswap_pool(
