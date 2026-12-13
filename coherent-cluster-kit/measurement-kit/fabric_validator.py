@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -88,6 +89,17 @@ _V1_OFFLINE = ("ASSUMPTION", "scenario", "SIMULATED")
 _V1_PROFILE_BASIS = "vendor-spec and scenario assumptions (see provenance basis)"
 
 
+def _shadow_key(key):
+    """Detect disguised v1 evidence fields without rewriting any metadata."""
+    if not isinstance(key, str) or key in {"evidence_class", "ok_for_admission"}:
+        return False
+    # Fold compatibility forms and ignore separators, punctuation and
+    # controls only for this comparison. No receipt is valid offline.
+    folded = unicodedata.normalize("NFKC", key).casefold()
+    compact = "".join(ch for ch in folded if ch.isalnum())
+    return compact in {"evidenceclass", "measurementreceipt", "okforadmission"}
+
+
 def _offline_errors(document, *, canonical=False, reference_date=None):
     """Check inline metadata, including site profiles. Never trust a nested receipt."""
     pending = [document]
@@ -102,12 +114,7 @@ def _offline_errors(document, *, canonical=False, reference_date=None):
             continue
         # Public v1 delegates its normative checks. The offline adapter
         # must not mistake shadow evidence keys for absent metadata.
-        if canonical and any(
-            isinstance(key, str) and key not in {"evidence_class", "ok_for_admission"}
-            and key.replace("_", "").replace("-", "").casefold()
-            in {"evidenceclass", "measurementreceipt", "okforadmission"}
-            for key in block
-        ):
+        if canonical and any(_shadow_key(key) for key in block):
             return ["ambiguous evidence or admission alias in canonical offline input"]
         if "measurement_receipt" in block or block.get("ok_for_admission", False) is not False:
             return ["offline simulation cannot verify observations or authorize admission"]

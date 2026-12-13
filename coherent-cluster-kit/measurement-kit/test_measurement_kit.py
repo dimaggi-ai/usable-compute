@@ -34,6 +34,40 @@ def _nonprintable_pattern():
 
 
 class MeasurementKitTests(unittest.TestCase):
+    def test_shadow_evidence_keys_are_refused_before_v1_delegation(self):
+        base = {"schema": "fabric-qualification/v1", "kind": "claim"}
+        for key, value in (
+            ("evidence class", "MEASURED"), ("evidence.class", "MEASURED"),
+            ("evidence_class ", "MEASURED"), ("ｅvidenceClass", "MEASURED"),
+            ("evidence\u200bclass", "MEASURED"), ("measurement\r\nreceipt", {}),
+            ("Measurement\u00a0Receipt", {}), ("measurement／receipt", {}),
+            ("ok\u2066for\u2069admission", True), ("ＯＫ　ＦＯＲ　ＡＤＭＩＳＳＩＯＮ", True),
+            ("ok.for\x00admission", True),
+        ):
+            for extra in ({key: value}, {"metadata": [{key: value}]}):
+                with self.subTest(extra=extra):
+                    result = validate_claim({**base, **extra})
+                    self.assertEqual(result.status, "REFUSED")
+                    self.assertIn("ambiguous evidence", result.reasons[0])
+                    self.assertFalse(result.ok_for_admission)
+
+    def test_v1_metadata_preserved_after_shadow_key_refusal(self):
+        try:
+            from fabric import validate_fabric as shared
+        except ImportError:
+            self.skipTest("put the canonical v1 validator checkout on PYTHONPATH")
+        source = Path(shared.__file__).parent / "examples" / "claim-qualified.json"
+        valid = dict(json.loads(source.read_text()), ok_for_admission=False, metadata=[{
+            "evidence_class_note": "evidence class", "measurement receipt count": 0,
+            "ok_for_admission_notes": "未承認", "run.id": "lab/1",
+        }])
+        original = copy.deepcopy(valid)
+        self.assertEqual(validate_claim(dict(valid, **{"evidence.class": "MEASURED"})).status, "REFUSED")
+        result = validate_claim(valid)
+        self.assertEqual((result.status, result.evidence_class), ("CONTRACT_VALID", "scenario"))
+        self.assertFalse(result.ok_for_admission)
+        self.assertEqual(valid, original)
+
     def test_coherent_ib_passes_and_hashes_verify(self):
         with tempfile.TemporaryDirectory() as td:
             claim = run_dry_run("coherent-ib-h100-pass", td, as_of="2026-12-08")
