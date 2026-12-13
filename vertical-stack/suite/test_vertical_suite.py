@@ -4,11 +4,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
+import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 _THIS_DIR = Path(__file__).resolve().parent
 _VS_ROOT = _THIS_DIR.parent
@@ -39,7 +42,7 @@ from fabric_qualification import (  # noqa: E402
     validate_profile,
 )
 from hotswap_controller import size_hotswap_pool  # noqa: E402
-from mcp_vertical_server import handle_rpc  # noqa: E402
+from mcp_vertical_server import handle_rpc, main  # noqa: E402
 
 
 class VerticalSuiteTests(unittest.TestCase):
@@ -72,6 +75,74 @@ class VerticalSuiteTests(unittest.TestCase):
         })
         self.assertTrue(r_missing["result"]["isError"])
         self.assertIn("REFUSED", r_missing["result"]["content"][0]["text"])
+
+    @staticmethod
+    def _reserve_request():
+        return {
+            "jsonrpc": "2.0", "id": 19, "method": "tools/call",
+            "params": {"name": "size_hotswap_reserve", "arguments": {
+                "coherent_nodes": 8, "gpus_per_node": 8, "target_availability_nines": 4,
+                "failure_domains": 4, "single_coherent_fabric": True, "scale_out_fabric": "infiniband_ndr",
+                "raw_price_per_gpu_hr": 1, "fabric_profile": make_reference_fabric_profile(max_accelerators=88),
+            }},
+        }
+
+    def _assert_reserve_refused(self, args):
+        req = self._reserve_request()
+        req["params"]["arguments"] = args
+        reply = handle_rpc(req)
+        self.assertEqual(reply["id"], req["id"])
+        self.assertIs(reply["result"]["isError"], True)
+        self.assertTrue(reply["result"]["content"][0]["text"].startswith("REFUSED"))
+        self.assertNotIn("useful_cluster_gpus", json.dumps(reply))
+        self.assertNotIn("total_raw_gpus", json.dumps(reply))
+
+    def test_reserve_mcp_refuses_type_coercion_and_recovers(self) -> None:
+        valid = self._reserve_request()
+        args = valid["params"]["arguments"]
+        non_numbers = [True, False, None, "1", float("nan"), float("inf"), -float("inf"), 10**400]
+        invalid = {
+            "single_coherent_fabric": ["false", "true", 1, 0, False, None, [True], {"ok": True}],
+            "scale_out_fabric": [True, 1, None],
+            "fabric_profile": ["id", 1, None, []],
+            "raw_price_per_gpu_hr": non_numbers,
+            "target_availability_nines": non_numbers,
+            "unexpected": [1],
+        }
+        for field in ("coherent_nodes", "gpus_per_node", "sites", "failure_domains"):
+            invalid[field] = non_numbers + [2.5, 1.9, 1.0]
+        for field, values in invalid.items():
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    self._assert_reserve_refused({**args, field: value})
+        for key in args:
+            with self.subTest(missing=key):
+                self._assert_reserve_refused({k: v for k, v in args.items() if k != key})
+        for malformed in (None, 0, False, "text", [], ["bad"]):
+            with self.subTest(arguments=malformed):
+                self._assert_reserve_refused(malformed)
+        self._assert_reserve_refused({**args, "fabric_profile": make_reference_fabric_profile(max_accelerators=87)})
+        self._assert_reserve_refused({**args, "raw_price_per_gpu_hr": sys.float_info.max})
+        result = handle_rpc(valid)["result"]
+        self.assertIs(result["isError"], False)
+        payload = json.loads(result["content"][0]["text"])
+        self.assertEqual(payload["qualification_status"], "SIMULATED")
+        self.assertEqual(payload["total_raw_gpus"], 88)
+        self.assertEqual(payload, size_hotswap_pool(**args))
+
+    def test_reserve_mcp_recovers_after_malformed_stdio(self) -> None:
+        req = self._reserve_request()
+        good = json.dumps(req)
+        # Last-key-wins parsing must never turn an explicit refusal into consent.
+        duplicate = good.replace('"single_coherent_fabric": true',
+                                 '"single_coherent_fabric": false, "single_coherent_fabric": true')
+        lines = ["{", "null", json.dumps({**req, "params": ["bad"]}), duplicate, good]
+        with patch("sys.stdin", io.StringIO("\n".join(lines))), patch("sys.stdout", io.StringIO()) as output:
+            self.assertEqual(main(), 0)
+        replies = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(len(replies), len(lines))
+        self.assertEqual([r["error"]["code"] for r in replies[:-1]], [-32700, -32600, -32602, -32700])
+        self.assertIs(replies[-1]["result"]["isError"], False)
 
     def test_vertical_dashboard_builds_without_logo_png_or_duplicate_token_factory(self) -> None:
         with tempfile.TemporaryDirectory() as td:

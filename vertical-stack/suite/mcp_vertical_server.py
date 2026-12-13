@@ -33,6 +33,7 @@ TOOLS = [
         ),
         "inputSchema": {
             "type": "object",
+            "additionalProperties": False,
             "required": [
                 "coherent_nodes",
                 "gpus_per_node",
@@ -81,10 +82,40 @@ def _serialize(obj: Any) -> Any:
     return obj
 
 
+_RESERVE_SCHEMA = next(tool["inputSchema"] for tool in TOOLS if tool["name"] == "size_hotswap_reserve")
+_JSON_TYPES = {
+    "boolean": (bool,),
+    "integer": (int,),
+    "number": (int, float),
+    "string": (str,),
+    "object": (dict,),
+}
+
+
+def _reserve_plan(args: Any) -> dict[str, Any]:
+    """Validate the wire types and let Reserve check the original values and ranges."""
+    if not isinstance(args, dict):
+        raise ValueError("reserve arguments must be an object")
+    fields = _RESERVE_SCHEMA["properties"]
+    if args.keys() - fields.keys():
+        raise ValueError("unknown reserve argument")
+    for key in _RESERVE_SCHEMA["required"]:
+        if key not in args:
+            raise ValueError(f"missing reserve argument: {key}")
+    for key, value in args.items():
+        expected = fields[key]["type"]
+        # Exact types matter. bool is a subclass of int, and bool("false") is True.
+        if type(value) not in _JSON_TYPES[expected]:
+            raise ValueError(f"{key} must have JSON type {expected}")
+    return size_hotswap_pool(**args)
+
+
 def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(req, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
     req_id = req.get("id")
     method = req.get("method")
-    params = req.get("params") or {}
+    params = req.get("params", {})
 
     if method == "initialize":
         return {
@@ -101,25 +132,17 @@ def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
 
     if method == "tools/call":
+        if not isinstance(params, dict):
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "invalid tool parameters"}}
         name = params.get("name")
-        args = params.get("arguments") or {}
+        args = params.get("arguments", {})
         try:
             if name == "size_hotswap_reserve":
-                res = size_hotswap_pool(
-                    coherent_nodes=int(args["coherent_nodes"]),
-                    gpus_per_node=int(args["gpus_per_node"]),
-                    target_availability_nines=float(args["target_availability_nines"]),
-                    failure_domains=int(args["failure_domains"]),
-                    single_coherent_fabric=bool(args.get("single_coherent_fabric", False)),
-                    scale_out_fabric=str(args.get("scale_out_fabric", "")),
-                    raw_price_per_gpu_hr=float(args["raw_price_per_gpu_hr"]),
-                    fabric_profile=args.get("fabric_profile"),
-                    sites=int(args.get("sites", 1)),
-                )
+                res = _reserve_plan(args)
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
-                    "result": {"content": [{"type": "text", "text": json.dumps(_serialize(res))}], "isError": False},
+                    "result": {"content": [{"type": "text", "text": json.dumps(_serialize(res), allow_nan=False)}], "isError": False},
                 }
 
             if name == "run_dispatch_benchmark":
@@ -155,13 +178,26 @@ def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"method not found: {method!r}"}}
 
 
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Preserve the caller's declarations by refusing ambiguous JSON objects."""
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate field")
+    return obj
+
+
 def main() -> int:
     for line in sys.stdin:
         line = line.strip()
         if not line:
             continue
-        req = json.loads(line)
-        sys.stdout.write(json.dumps(handle_rpc(req)) + "\n")
+        try:
+            req = json.loads(line, object_pairs_hook=_unique_fields)
+        except (ValueError, RecursionError):
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+        else:
+            reply = handle_rpc(req)
+        sys.stdout.write(json.dumps(reply) + "\n")
         sys.stdout.flush()
     return 0
 
