@@ -54,7 +54,9 @@ def export_k8s_manifests(claim: dict[str, Any], namespace: str = "ai-training", 
         selector = 'device.driver == "gpu.nvidia.com"'
     else:
         # Keep the requested model constraint when there is no driver mapping.
-        model = json.dumps(ci["accelerator_model"])
+        # CEL accepts Unicode scalars, not JSON's paired UTF-16 escapes.
+        # Retain the scalar while still escaping quotes and backslashes.
+        model = json.dumps(ci["accelerator_model"], ensure_ascii=False)
         selector = ('"acceleratorModel" in device.attributes["dimaggi.ai"] && '
                     f'device.attributes["dimaggi.ai"].acceleratorModel == {model}')
     if so["fabric_type"] not in QUALIFYING_SCALE_OUT:

@@ -7,11 +7,30 @@ import json
 import math
 import os
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
 from collector import run_dry_run
 from fabric_validator import validate_claim
+
+
+def _nonprintable_pattern():
+    """Generate the one Unicode range table in the v1.1 schema (CPython 3.12)."""
+    if unicodedata.unidata_version != "15.0.0":
+        raise RuntimeError("regenerate with Unicode 15.0.0")
+    ranges = []
+    start = None
+    for point in range(0x110000):
+        if chr(point).isprintable():
+            if start is None:
+                start = point
+        elif start is not None:
+            ranges.append(chr(start) if start == point - 1 else chr(start) + "-" + chr(point - 1))
+            start = None
+    # The first range is space through tilde. Its interior contains all
+    # ASCII regex metacharacters, so none occurs as a literal endpoint.
+    return "[^" + "".join(ranges) + "]"
 
 
 class MeasurementKitTests(unittest.TestCase):
@@ -108,11 +127,48 @@ class ScenarioBoundaryTests(unittest.TestCase):
 
     def models(self):
         for label in ('foo"\nbar', "device\n", "\t", "A\x00B", "A\x1bB", "A\x7f",
-                      "A\x85B", "A\u2028B", "A\u2029", "A\u202eB", "A\u200b", "  "):
+                      "A\x85B", "A\u2028B", "A\u2029", "A\u202eB", "A\u200b", "  ",
+                      "A\ufff9", "A\U000e0041", "A\ud800", "A\ue000", "A\u0378"):
             yield label, False
         for label in ("generic simulated accelerator", "NVIDIA H100 (SXM5) / 80GB",
-                      "MI300X+ / Rev.2_0", 'synthetic "device"', "TPU v5e – prototype"):
+                      "MI300X+ / Rev.2_0", 'synthetic "device"', "TPU v5e – prototype",
+                      'H100 🚀 "preview"', "計算 / GPU 𐐀"):
             yield label, True
+
+    def bad_labels(self):
+        for path in (("cluster_identity", "site_id"), ("cluster_identity", "cluster_name"),
+                     ("cluster_identity", "node_inventory", 0), ("scale_out", "topology"),
+                     ("scale_out", "congestion_control"), ("checkpoint_storage", "storage_tier"),
+                     ("not_measured", 0), ("provenance", "tool_versions", "collector"),
+                     ("verdict", "warnings", 0), ("verdict", "reasons", 0)):
+            for label in ("X\n", "X\x00Y", "X\x1b", "X\ufff9", "X\U000e0041", " ", False):
+                edited = copy.deepcopy(self.claim)
+                field = edited
+                for key in path[:-1]:
+                    field = field[key]
+                field[path[-1]] = label
+                yield (path, label), edited
+
+    @unittest.skipUnless(unicodedata.unidata_version == "15.0.0", "generator needs Unicode 15")
+    def test_schema_printable_ranges_reproduce(self):
+        source = Path(__file__).parent / "schema" / "fabric-qualification.v1.1.schema.json"
+        label = json.loads(source.read_text(encoding="utf-8"))["$defs"]["label"]
+        self.assertEqual(label["not"]["pattern"], _nonprintable_pattern())
+
+    def test_nested_labels_and_counts_are_checked_before_display(self):
+        for name, edited in self.bad_labels():
+            with self.subTest(case=name):
+                self.assertEqual(validate_claim(edited).status, "REFUSED")
+        for section, name, boundary in (("thermal_and_stragglers", "throttle_events", "DEGRADED"),
+                                        ("scale_out", "failure_domains", "QUALIFIED")):
+            for bad in (True, False, -1, 1.25, 10**15 + 1, 10**5000):
+                edited = copy.deepcopy(self.claim)
+                edited[section][name] = bad
+                with self.subTest(field=name, value_type=type(bad).__name__):
+                    self.assertEqual(validate_claim(edited).status, "REFUSED")
+            edited[section][name] = 10**15
+            self.assertEqual(validate_claim(edited).status, boundary)
+        self.assertEqual(validate_claim(self.claim, log_dir=self.logs).status, "QUALIFIED")
 
     def test_only_declared_fields_at_every_level_then_recovery(self):
         for name, edited in self.aliases():
@@ -145,6 +201,16 @@ class ScenarioBoundaryTests(unittest.TestCase):
         schema = json.loads(path.read_text(encoding="utf-8"))
         jsonschema.Draft202012Validator.check_schema(schema)
         validator = jsonschema.Draft202012Validator(schema)
+        for section, field in (("thermal_and_stragglers", "throttle_events"),
+                               ("scale_out", "failure_domains")):
+            for value in (True, False, 10**15 + 1, 10**15):
+                edited = copy.deepcopy(self.claim)
+                edited[section][field] = value
+                with self.subTest(field=field, value=value):
+                    self.assertEqual(validator.is_valid(edited), value == 10**15)
+        for name, edited in self.bad_labels():
+            with self.subTest(case=name):
+                self.assertFalse(validator.is_valid(edited))
         validator.validate(self.claim)
         for name, edited in self.aliases():
             with self.subTest(field=name):

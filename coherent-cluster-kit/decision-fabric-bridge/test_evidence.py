@@ -146,6 +146,14 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(date=bad):
                     self.assertEqual(validate_claim(base, reference_date=bad).status, "REFUSED")
             self.assert_closed(base, log_dir=self.logs)
+        for alias, value in (("evidenceClass", "MEASURED"), ("measurementReceipt", {}),
+                             ("okForAdmission", True)):
+            with self.subTest(alias=alias):
+                self.assert_closed(dict(doc, **{alias: value}))
+                self.assert_closed(dict(doc, extra=[{alias: value}]))
+                altered = copy.deepcopy(multi)
+                altered["site_claims"][1]["fabric"][alias] = value
+                self.assert_closed(altered)
         for changes in ({"evidence_class": "MEASURED"}, {"measurement_receipt": {}},
                         {"evidence_class": "EMULATED-MEASURED", "measurement_receipt": {"source": "client"}}):
             with self.subTest(changes=changes):
@@ -199,6 +207,22 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn("nvlink-domain", preview)
         self.assertIn("dimaggi.ai/scale-up-domain", preview)
         self.assertIn("gpu.nvidia.com", export_k8s_manifests(self.claim))
+
+    def test_nested_controls_counts_and_non_bmp_preview(self):
+        for group, key, value in (("cluster_identity", "site_id", "site\n"),
+                                  ("provenance", "tool_versions", {"collector": "\x00"}),
+                                  ("thermal_and_stragglers", "throttle_events", 10**5000),
+                                  ("scale_out", "failure_domains", 10**5000)):
+            with self.subTest(group=group):
+                altered = copy.deepcopy(self.claim)
+                altered[group][key] = value
+                self.assert_closed(altered)
+        model = 'H100 🚀 "試験" / Rev.2'
+        self.claim["cluster_identity"]["accelerator_model"] = model
+        preview = export_k8s_manifests(self.claim)
+        self.assertIn("acceleratorModel == " + json.dumps(model, ensure_ascii=False), preview)
+        self.assertNotIn(r"\ud83d", preview)
+        self.assertFalse(validate_claim(self.claim).ok_for_admission)
 
     def test_export_names_are_safe_kubernetes_names(self):
         for invalid in ("a\nb", "bad_name", "Upper", "-bad", "x" * 64):

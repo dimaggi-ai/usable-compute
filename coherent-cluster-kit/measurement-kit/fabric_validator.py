@@ -100,6 +100,15 @@ def _offline_errors(document, *, canonical=False, reference_date=None):
         if isinstance(block, list):
             pending.extend(block)
             continue
+        # Public v1 delegates its normative checks. The offline adapter
+        # must not mistake shadow evidence keys for absent metadata.
+        if canonical and any(
+            isinstance(key, str) and key not in {"evidence_class", "ok_for_admission"}
+            and key.replace("_", "").replace("-", "").casefold()
+            in {"evidenceclass", "measurementreceipt", "okforadmission"}
+            for key in block
+        ):
+            return ["ambiguous evidence or admission alias in canonical offline input"]
         if "measurement_receipt" in block or block.get("ok_for_admission", False) is not False:
             return ["offline simulation cannot verify observations or authorize admission"]
         allowed = _V1_OFFLINE if canonical else ("SIMULATED",)
@@ -178,7 +187,13 @@ def _scenario_field_error(value, spec, path="claim"):
     Validate only supplied fields here. An inline scenario can omit the generated
     verdict, and the collector computes its verdict *after* checking the inputs.
     """
-    if "properties" in spec:
+    if spec.get("$ref") == "#/$defs/label":
+        # Read the same scalar ranges as export validation, even when this
+        # interpreter uses a different Unicode database.
+        forbidden = _scenario_schema()["$defs"]["label"]["not"]["pattern"]
+        if not isinstance(value, str) or not value.strip() or re.search(forbidden, value):
+            return f"{path} must be nonblank printable single-line text"
+    elif "properties" in spec:
         if value is None and "null" in spec["type"]:
             return None
         if not isinstance(value, dict):
@@ -190,9 +205,12 @@ def _scenario_field_error(value, spec, path="claim"):
             if error:
                 return error
     elif "items" in spec:
-        # All v1.1 arrays hold text. Never accept an embedded record as a label.
-        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-            return f"{path} must be an array of strings"
+        if not isinstance(value, list):
+            return f"{path} must be an array"
+        for item in value:
+            error = _scenario_field_error(item, spec["items"], f"{path}[]")
+            if error:
+                return error
     elif isinstance(value, (dict, list, tuple)):
         return f"{path} must be a scalar"
     elif spec.get("type") == "string" and not isinstance(value, str):
@@ -219,7 +237,7 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
 
     try:
         field_error = _scenario_field_error(claim, _scenario_schema())
-    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, re.error):
         return ValidationResult("REFUSED", ["local v1.1 field schema unavailable or invalid"])
     if field_error:
         return ValidationResult("REFUSED", [field_error])
@@ -262,9 +280,6 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
     for key in ("site_id", "cluster_name", "accelerator_model"):
         if not isinstance(ci.get(key), str) or not ci[key].strip():
             refusals.append(f"missing cluster_identity.{key}")
-    model = ci.get("accelerator_model")
-    if isinstance(model, str) and not model.isprintable():
-        refusals.append("cluster_identity.accelerator_model must be a printable single-line label")
     inventory = ci.get("node_inventory")
     if inventory is not None and (not isinstance(inventory, list)
             or not all(isinstance(n, str) and n.strip() for n in inventory)
@@ -296,7 +311,7 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
         refusals.append("missing scale_out section")
     else:
         so_type = so.get("fabric_type")
-        is_multi_node = isinstance(node_count, int) and node_count > 1
+        is_multi_node = type(node_count) is int and 1 < node_count <= 10 ** 15
         if not isinstance(so_type, str) or so_type not in QUALIFYING_SCALE_OUT:
             if is_multi_node:
                 refusals.append(f"multi-node cluster ({node_count} nodes) has no qualifying scale-out fabric: {so_type!r}")
@@ -310,8 +325,8 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
         if any(not isinstance(so.get(k), str) or not so[k].strip() for k in ("topology", "congestion_control")):
             refusals.append("scale_out.topology and scale_out.congestion_control must be declared")
         fd = so.get("failure_domains")
-        if isinstance(fd, bool) or not isinstance(fd, int) or fd < 1:
-            refusals.append("scale_out.failure_domains must be integer >= 1")
+        if type(fd) is not int or not 1 <= fd <= 10 ** 15:
+            refusals.append("scale_out.failure_domains must be a positive integer <= 1e15")
         if so.get("measured_bisection_busbw_gbps") is not None:
             refusals.extend(_check_finite_number(so.get("measured_bisection_busbw_gbps"), "scale_out.measured_bisection_busbw_gbps", 0.0))
         cong = so.get("rdma_congestion_ratio")
@@ -357,8 +372,8 @@ def validate_claim(claim: dict[str, Any], log_dir: str | Path | None = None, *,
             if not _check_finite_number(ratio, "ratio") and ratio > 1.15:
                 degradations.append(f"straggler skew p99/p50={ratio:.2f} exceeds 1.15 limit")
         te = th.get("throttle_events", 0)
-        if type(te) is not int or te < 0:
-            refusals.append("throttle_events must be a non-negative integer")
+        if type(te) is not int or not 0 <= te <= 10 ** 15:
+            refusals.append("throttle_events must be a non-negative integer <= 1e15")
         elif te > 0:
             degradations.append(f"scenario includes {te} thermal/power throttle events")
 

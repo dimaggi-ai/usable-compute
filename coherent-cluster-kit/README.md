@@ -56,8 +56,32 @@ it after validation, and consumers recheck the supplied scenario.
 
 [S] Accelerator models must be nonblank, printable single-line labels.
 Spaces, slashes and printable punctuation are supported. The [DRA preview](decision-fabric-bridge/k8s_dra_kueue_export.py)
-quotes a generic model as a JSON string within its selector. A label cannot
-turn a simulation into an observation or authorize admission.
+escapes quotes and backslashes in the selector while preserving printable
+non-BMP characters as Unicode scalars. This checks preview text only. CEL
+evaluation and scheduling require separate verification.
+
+[S] The same nonblank, single-line rule covers nested scenario labels,
+including inventory, tool versions, limitations and verdict text. The
+[schema](measurement-kit/schema/fabric-qualification.v1.1.schema.json)
+stores one generated printable range set in `$defs.label`. It follows
+Python's Unicode 15.0 printability categories, excluding controls, format
+characters, private use, surrogates and code points unassigned in that
+version. Characters first assigned later need a reviewed table update.
+Use a Unicode-aware regex engine (ECMAScript `u` mode). Engines that
+split UTF-16 pairs cannot validate this schema reliably. The runtime
+reads the table directly. Reproduce the one generated pattern from the
+`measurement-kit` directory with CPython 3.12 (Unicode 15.0.0).
+
+```sh
+python3 -c 'import json, test_measurement_kit as t; print(json.dumps(t._nonprintable_pattern()))'
+python3 -m unittest test_measurement_kit.ScenarioBoundaryTests.test_schema_printable_ranges_reproduce
+```
+
+[S] The validator requires integer counts through 10^15, including
+positive failure-domain counts and nonnegative throttle events. A boolean
+is invalid. The public v1 adapter rejects aliases such as `evidenceClass`,
+`measurementReceipt` and `okForAdmission` in offline metadata, including
+nested profiles. This adds no authority to the public v1 contract.
 
 ```sh
 export PYTHONPATH=/path/to/reviewed-v1-checkout

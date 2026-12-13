@@ -82,6 +82,11 @@ class PinnedManifestTests(unittest.TestCase):
         expression = generic_device["spec"]["selectors"][0]["cel"]["expression"]
         self.assertNotIn("gpu.nvidia.com", expression)
         self.assertIn("acceleratorModel == " + json.dumps(q["cluster_identity"]["accelerator_model"]), expression)
+        q["cluster_identity"]["accelerator_model"] = 'H100 🚀 "試験" / Rev.2'
+        _, unicode_device, _ = yaml.safe_load_all(export_k8s_manifests(q))
+        expression = unicode_device["spec"]["selectors"][0]["cel"]["expression"]
+        literal = json.dumps(q["cluster_identity"]["accelerator_model"], ensure_ascii=False)
+        self.assertIn("acceleratorModel == " + literal, expression)
         req.update(req.pop("exactly"))
         with self.assertRaises(jsonschema.ValidationError):
             check.validate(template)
