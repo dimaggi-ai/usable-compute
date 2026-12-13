@@ -164,7 +164,7 @@ def _check_measure(cap, value, acc):
     measure = cap.get("measure")
     if measure not in MEASURES:
         return [f"useful_capacity.measure: must be one of {MEASURES}"]
-    if value is None or isinstance(acc, bool) or not isinstance(acc, int) or acc < 1:
+    if value is None or not _int_in(acc, 1):
         return []
     if measure == "useful_accelerator_equivalents" and value > acc:
         return [f"useful_capacity: {value:g} useful accelerator-equivalents exceeds the {acc} accelerators claimed"]
@@ -313,13 +313,16 @@ def _resolve_fabric(fabric, profiles, where):
         profile = profiles.get(fabric)
         if profile is None:
             return None, [f"{where}: profile {fabric!r} not found"]
-        return profile, []
-    if isinstance(fabric, dict):
-        perr = validate_profile(fabric)
-        if perr:
-            return None, [f"{where} (inline): {e}" for e in perr]
-        return fabric, []
-    return None, [f"{where}: must be a profile id or an inline profile"]
+        label = f"{where} (profile {fabric!r})"
+    elif isinstance(fabric, dict):
+        profile, label = fabric, f"{where} (inline)"
+    else:
+        return None, [f"{where}: must be a profile id or an inline profile"]
+    # Library callers may supply a mapping directly instead of calling load_profiles.
+    perr = validate_profile(profile)
+    if perr:
+        return None, [f"{label}: {e}" for e in perr]
+    return profile, []
 
 
 def _size_errors(acc, profile, where):
@@ -331,7 +334,7 @@ def _size_errors(acc, profile, where):
 
 def _site_claims(doc, acc, sites, profiles):
     """Validate a multi-site claim's per-site sub-claims. Returns (errors, [(site_id, profile)], carries_key)."""
-    errors, resolved, carries = [], [], []
+    errors, fabrics, carries = [], [], []
     subs = doc.get("site_claims")
     if not isinstance(subs, list) or not subs:
         return ["site_claims: a multi-site claim (single_fabric false) needs one sub-claim per site"], [], []
@@ -364,10 +367,11 @@ def _site_claims(doc, acc, sites, profiles):
         errors += ferr
         if profile is not None:
             errors += _size_errors(sacc, profile, f"{where} (site {site!r}): ")
-            resolved.append((site, profile))
+        # Keep unresolved sites in claim order. fabric_view(None) fails with fabric_invalid.
+        fabrics.append((site, profile))
     if _int_in(acc, 1) and not errors and total != acc:
         errors.append(f"site_claims: site accelerators sum to {total}, not the claimed {acc}")
-    return errors, resolved, carries
+    return errors, fabrics, carries
 
 
 def _workload_errors(doc, fabrics):
@@ -405,18 +409,18 @@ def validate_claim(doc, profiles):
     if not _int_in(sites, 1):
         errors.append("sites: required, a positive integer")
         sites = None
+    fabrics, carries = [], []
     if not isinstance(single, bool):
-        return errors + ["single_fabric: required, a boolean (true for one fabric; false for a multi-site claim with site_claims)"]
-    carries = []
-    if single:
+        errors.append("single_fabric: required, a boolean (true for one fabric; false for a multi-site claim with site_claims)")
+    elif single:
         if sites is not None and sites > 1:
             errors.append("sites > 1: a multi-site inventory is not one fabric; set single_fabric false and qualify each site in site_claims")
         if "site_claims" in doc:
             errors.append("site_claims: only a multi-site claim (single_fabric false) carries site_claims")
         profile, ferr = _resolve_fabric(doc.get("fabric"), profiles, "fabric")
-        if ferr:
-            return errors + ferr
-        errors += _size_errors(acc, profile, "")
+        errors += ferr
+        if profile is not None:
+            errors += _size_errors(acc, profile, "")
         fabrics = [(None, profile)]
     else:
         if "fabric" in doc:
@@ -425,10 +429,11 @@ def validate_claim(doc, profiles):
         errors += serr
     if carries:
         # Refused whether or not the top-level claim states requirements, and before they are checked.
-        errors.append(f"unknown_key: site_claims[{carries[0]}] carries its own workload_requirements;"
-                      " a multi-site claim states them once, at the top level")
+        errors.insert(0, f"unknown_key: site_claims[{carries[0]}] carries its own workload_requirements;"
+                         " a multi-site claim states them once, at the top level")
     elif "workload_requirements" in doc:
-        errors += _workload_errors(doc, fabrics)
+        # Report the contract reason first, preserving the underlying claim diagnostics.
+        errors = _workload_errors(doc, fabrics) + errors
     return errors
 
 
@@ -465,7 +470,7 @@ def main(argv=None):
     for d in args.documents:
         try:
             doc = json.loads(Path(d).read_text())
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             report[d] = [f"unreadable: {exc}"]
             continue
         report[d] = validate_document(doc, profiles)

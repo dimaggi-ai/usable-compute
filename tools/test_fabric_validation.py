@@ -43,13 +43,26 @@ class Profiles(unittest.TestCase):
                 elif mut == "nosource": doc["provenance"][path]["source"] = ""
                 else: doc["provenance"][path]["as_of"] = "soon"
                 with self.subTest(path=path, mut=mut):
-                    self.assertTrue(vf.validate_profile(doc))
+                    negative = "must be > 0"
+                    if field in {"domain_size", "max_accelerators_per_fabric"}:
+                        negative = "must be a positive integer (an integer, not -8)"
+                    elif field == "oversubscription":
+                        negative = "must be >= 1 (1:N)"
+                    expected = {
+                        "drop": f"{path}: missing",
+                        "nan": f"{path}: must be finite",
+                        "neg": f"{path}: {negative}",
+                        "bool": f"{path}: must be a number",
+                        "nosource": f"provenance[{path}].source: must be non-empty",
+                        "nodate": f"provenance[{path}].as_of: must be an ISO date, not after the reference date",
+                    }
+                    self.assertEqual(vf.validate_profile(doc), [expected[mut]])
 
     def test_null_storage_needs_a_note_and_failure_domains_are_required(self):
         doc = profile(); doc["storage"].pop("note")
-        self.assertTrue(vf.validate_profile(doc))
+        self.assertEqual(vf.validate_profile(doc), ["storage: a null checkpoint bandwidth needs a note saying why"])
         doc = profile(); doc["failure_domains"] = []
-        self.assertTrue(vf.validate_profile(doc))
+        self.assertEqual(vf.validate_profile(doc), ["failure_domains: must be a non-empty list"])
 
     def test_stated_checkpoint_bandwidth_needs_dated_provenance(self):
         path = "storage.checkpoint_bandwidth_gbps_per_accelerator"
@@ -64,7 +77,13 @@ class Profiles(unittest.TestCase):
             elif mut == "nodate": doc["provenance"][path]["as_of"] = "2024"
             else: doc["storage"]["checkpoint_bandwidth_gbps_per_accelerator"] = float("nan")
             with self.subTest(mut=mut):
-                self.assertTrue(vf.validate_profile(doc))
+                expected = {
+                    "drop": f"provenance[{path}]: missing (a stated checkpoint bandwidth needs a dated source)",
+                    "nosource": f"provenance[{path}].source: must be non-empty",
+                    "nodate": f"provenance[{path}].as_of: must be an ISO date, not after the reference date",
+                    "nan": f"{path}: must be finite",
+                }
+                self.assertEqual(vf.validate_profile(doc), [expected[mut]])
 
 
 def multi_site(**kw):
@@ -91,7 +110,8 @@ class Claims(unittest.TestCase):
         self.assertTrue(any("without a fabric" in e for e in errs))
 
     def test_fleet_larger_than_one_fabric_is_rejected_then_split_recovers(self):
-        self.assertTrue(vf.validate_claim(claim(accelerators=18433), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(accelerators=18433), self.profiles),
+                         ["accelerators 18433 exceed max_accelerators_per_fabric 18432: not one coherent cluster"])
         self.assertEqual(vf.validate_claim(claim(accelerators=18432), self.profiles), [])
 
     def test_multi_site_claim_cannot_be_one_fabric(self):
@@ -100,9 +120,11 @@ class Claims(unittest.TestCase):
         self.assertEqual(vf.validate_claim(multi_site(), self.profiles), [])
 
     def test_unknown_profile_and_bad_inline_profile_are_rejected(self):
-        self.assertTrue(vf.validate_claim(claim(fabric="no-such-fabric"), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(fabric="no-such-fabric"), self.profiles),
+                         ["fabric: profile 'no-such-fabric' not found"])
         bad = profile(); bad["scale_out"]["oversubscription"] = 0.5
-        self.assertTrue(vf.validate_claim(claim(fabric=bad), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(fabric=bad), self.profiles),
+                         ["fabric (inline): scale_out.oversubscription: must be >= 1 (1:N)"])
         self.assertEqual(vf.validate_claim(claim(fabric=profile()), self.profiles), [])
 
     def test_capacity_needs_a_known_measure(self):
@@ -112,7 +134,8 @@ class Claims(unittest.TestCase):
 
     def test_useful_capacity_is_bounded_by_accelerators(self):
         cap = {"value": 4097, "unit": "GPUs", "measure": "useful_accelerator_equivalents"}
-        self.assertTrue(vf.validate_claim(claim(useful_capacity=cap), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(useful_capacity=cap), self.profiles),
+                         ["useful_capacity: 4097 useful accelerator-equivalents exceeds the 4096 accelerators claimed"])
         cap = {"value": 4096 * 720 + 1, "unit": "GPU-h", "measure": "useful_accelerator_hours", "horizon_hours": 720}
         self.assertTrue(any("exceeds" in e for e in vf.validate_claim(claim(useful_capacity=cap), self.profiles)))
         cap = {"value": 10, "unit": "GPU-h", "measure": "useful_accelerator_hours"}
@@ -124,7 +147,9 @@ class Claims(unittest.TestCase):
         self.assertTrue(any("receipt" in e for e in vf.validate_claim(claim(evidence_class="MEASURED"), self.profiles)))
         receipt = {"source": "run log", "as_of": "2026-12-11", "cluster_id": "c1", "run_id": "r1"}
         self.assertEqual(vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=receipt), self.profiles), [])
-        self.assertTrue(vf.validate_claim(claim(evidence_class="MEASURED", measurement_receipt=dict(receipt, as_of="soon")), self.profiles))
+        invalid = claim(evidence_class="MEASURED", measurement_receipt=dict(receipt, as_of="soon"))
+        self.assertEqual(vf.validate_claim(invalid, self.profiles),
+                         ["measurement_receipt.as_of: must be an ISO date, not after the reference date"])
 
     def test_future_dated_provenance_and_receipts_are_rejected(self):
         p = profile()
@@ -142,18 +167,23 @@ class Claims(unittest.TestCase):
         before = vf.dt.date.fromisoformat(dates[-1]) - vf.dt.timedelta(days=1)
         try:
             vf.REFERENCE_DATE = before
-            self.assertTrue(vf.validate_profile(p))
+            expected = [f"provenance[{path}].as_of: must be an ISO date, not after the reference date"
+                        for path, source in p["provenance"].items() if source["as_of"] > before.isoformat()]
+            self.assertCountEqual(vf.validate_profile(p), expected)
             vf.REFERENCE_DATE = vf.dt.date.fromisoformat(dates[-1])
             self.assertEqual(vf.validate_profile(p), [])
         finally:
             vf.REFERENCE_DATE = None
-        cli = [sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), "--as-of", before.isoformat(), str(PROFILES[0])]
-        newest = max(json.loads(PROFILES[0].read_text())["provenance"].values(), key=lambda e: e["as_of"])["as_of"]
+        target = ROOT / "fabric" / "profiles" / "gb300-nvl72-800g.json"
+        cli = [sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), "--as-of", before.isoformat(), str(target)]
         r = subprocess.run(cli, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 1 if newest > before.isoformat() else 0, r.stdout)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertCountEqual(json.loads(r.stdout)["errors"][str(target)], expected)
 
     def test_non_finite_capacity_is_rejected(self):
-        self.assertTrue(vf.validate_claim(claim(useful_capacity={"value": float("nan"), "unit": "GPU-h"}), self.profiles))
+        cap = dict(claim()["useful_capacity"], value=float("nan"))
+        self.assertEqual(vf.validate_claim(claim(useful_capacity=cap), self.profiles),
+                         ["useful_capacity.value: must be a finite number >= 0 (magnitude <= 1e15)"])
 
     def test_cli_exit_codes(self):
         ex = ROOT / "fabric" / "examples"
@@ -163,7 +193,10 @@ class Claims(unittest.TestCase):
         bad = subprocess.run([sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), str(ex / "claim-unqualified.json")],
                              capture_output=True, text=True)
         self.assertEqual(bad.returncode, 1)
-        self.assertFalse(json.loads(bad.stdout)["passed"])
+        report = json.loads(bad.stdout)
+        self.assertFalse(report["passed"])
+        errors = report["errors"][str(ex / "claim-unqualified.json")]
+        self.assertTrue(any(e.startswith("fabric: missing") for e in errors), errors)
 
 
 class Task143Findings(unittest.TestCase):
@@ -207,7 +240,9 @@ class Task143Findings(unittest.TestCase):
         bad = profile(); bad["scale_out"]["max_accelerators_per_fabric"] = 18432.0
         errs = vf.validate_profile(bad)
         self.assertTrue(any("max_accelerators_per_fabric: must be a positive integer" in e for e in errs), errs)
-        self.assertTrue(vf.validate_claim(claim(fabric=bad, accelerators=155410), self.profiles))
+        self.assertEqual(vf.validate_claim(claim(fabric=bad, accelerators=155410), self.profiles),
+                         ["fabric (inline): scale_out.max_accelerators_per_fabric: "
+                          "must be a positive integer (an integer, not 18432.0)"])
         bad = profile(); bad["scale_up"]["domain_size"] = 72.0
         self.assertTrue(any("domain_size: must be a positive integer" in e for e in vf.validate_profile(bad)))
 
@@ -224,7 +259,12 @@ class Task143Findings(unittest.TestCase):
                 self.assertTrue(any("magnitude" in e for e in vf.validate_profile(p)))
         p = profile("hgx-h100-8gpu-400g-roce"); p["storage"]["checkpoint_bandwidth_gbps_per_accelerator"] = 10 ** 400
         self.assertTrue(any("magnitude" in e for e in vf.validate_profile(p)))
-        self.assertTrue(vf.validate_claim(claim(accelerators=10 ** 400), self.profiles))
+        for hours in (720, 720.0):
+            with self.subTest(horizon_type=type(hours)):
+                doc = claim(accelerators=10 ** 400)
+                doc["useful_capacity"]["horizon_hours"] = hours
+                self.assertEqual(vf.validate_claim(doc, self.profiles),
+                                 ["accelerators: must be a positive integer"])
         cap = {"value": 10 ** 400, "unit": "GPU-h", "measure": "useful_accelerator_hours", "horizon_hours": 720}
         self.assertTrue(any("useful_capacity.value" in e for e in vf.validate_claim(claim(useful_capacity=cap), self.profiles)))
         cap = {"value": 1, "unit": "GPU-h", "measure": "useful_accelerator_hours", "horizon_hours": 10 ** 400}
@@ -237,7 +277,32 @@ class Task143Findings(unittest.TestCase):
             f = Path(d) / "huge.json"; f.write_text(json.dumps(p))
             r = subprocess.run([sys.executable, str(ROOT / "fabric" / "validate_fabric.py"), str(f)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertFalse(json.loads(r.stdout)["passed"])
+        report = json.loads(r.stdout)
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["errors"][str(f)], ["scale_up.domain_size: magnitude must not exceed 1e15"])
+
+    def test_f12_cli_refuses_unrepresentable_counts_and_continues_batch(self):
+        import tempfile
+        doc = claim()
+        doc["useful_capacity"]["horizon_hours"] = 720.0
+        valid = json.dumps(doc)
+        with tempfile.TemporaryDirectory() as d:
+            for digits, reason in ((401, "accelerators: must be a positive integer"), (5001, "unreadable:")):
+                with self.subTest(digits=digits):
+                    bad = Path(d) / "bad.json"
+                    good = Path(d) / "good.json"
+                    good.write_text(valid)
+                    # Keep Python's integer conversion guard active without converting the fixture here.
+                    bad.write_text(valid.replace('"accelerators": 4096', '"accelerators": 1' + '0' * (digits - 1)))
+                    cli = [sys.executable, "-X", "int_max_str_digits=4300",
+                           str(ROOT / "fabric" / "validate_fabric.py"), str(bad), str(good)]
+                    r = subprocess.run(cli, capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 1, r.stderr)
+                    self.assertEqual(r.stderr, "")
+                    result = json.loads(r.stdout)
+                    self.assertFalse(result["passed"])
+                    self.assertEqual(list(result["errors"]), [str(bad)])
+                    self.assertTrue(result["errors"][str(bad)][0].startswith(reason), result)
 
 
 # fabric-qualification/v1 workload contract, version 1 (dimaggi-cto decision on internal tracker #150).
@@ -295,11 +360,76 @@ class WorkloadContractV1(unittest.TestCase):
                 if code is None:
                     self.assertEqual(errs, [])
                 elif code == "fabric_invalid":
-                    # A claim's inline profile is validated first: the profile refusal names the bad field.
-                    self.assertTrue(errs and all(e.startswith("fabric (inline):") for e in errs), errs)
+                    self.assertTrue(errs[0].startswith("fabric_invalid:"), errs)
+                    self.assertTrue(any(e.startswith("fabric (inline):") for e in errs), errs)
                 else:
                     self.assertEqual(len(errs), 1, errs)
                     self.assertTrue(errs[0].startswith(code + ":"), errs)
+
+    def test_requirement_errors_precede_fabric_resolution(self):
+        req = self.vectors["base"]["requirements"]
+        invalid = profile()
+        del invalid["scale_out"]["oversubscription"]
+        for fabric, detail in ((None, "fabric: missing"), ("nope", "fabric: profile 'nope' not found"),
+                               (invalid, "fabric (inline): scale_out.oversubscription: missing")):
+            for requirements, expected in ((None, "empty_requirements"), ({}, "empty_requirements"),
+                                           (False, "bad_value"), (dict(req, extra=1), "unknown_key"),
+                                           ({"min_scale_up_domain": 1}, "missing_key"), (req, "fabric_invalid")):
+                with self.subTest(fabric=detail, reason=expected):
+                    doc = claim(workload_requirements=requirements)
+                    if fabric is None:
+                        del doc["fabric"]
+                    else:
+                        doc["fabric"] = fabric
+                    errors = vf.validate_claim(doc, self.profiles)
+                    self.assertTrue(errors[0].startswith(expected + ":"), errors)
+                    self.assertTrue(any(e.startswith(detail) for e in errors), errors)
+
+    def test_named_profile_is_checked_even_if_caller_supplied_the_mapping(self):
+        req = dict(self.vectors["base"]["requirements"], min_scale_out_gbps_per_accel=50)
+        p = profile("hgx-h100-8gpu-400g-roce")
+        doc = claim(fabric=p["id"], workload_requirements=req)
+        invalid = copy.deepcopy(p)
+        del invalid["scale_out"]["max_accelerators_per_fabric"]
+        for requirements, reason in ((req, "fabric_invalid"), (None, "empty_requirements")):
+            with self.subTest(reason=reason):
+                errs = vf.validate_claim(dict(doc, workload_requirements=requirements), {p["id"]: invalid})
+                self.assertTrue(errs[0].startswith(reason + ":"), errs)
+                self.assertIn("scale_out.max_accelerators_per_fabric: missing", errs[1])
+        self.assertEqual(vf.validate_claim(doc, {p["id"]: p}), [])
+
+    def test_no_selected_fabric_gets_only_claim_errors_for_valid_requirements(self):
+        req = self.vectors["base"]["requirements"]
+        multi = multi_site()
+        del multi["site_claims"]
+        for doc, prefix in ((claim(single_fabric=0), "single_fabric: required"),
+                            (multi, "site_claims: a multi-site claim")):
+            for requirements in (None, {}, req):
+                with self.subTest(claim=prefix, requirements=requirements):
+                    errors = vf.validate_claim(dict(doc, workload_requirements=requirements), self.profiles)
+                    if requirements != req:
+                        self.assertTrue(errors[0].startswith("empty_requirements:"), errors)
+                        errors = errors[1:]
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertTrue(errors[0].startswith(prefix), errors)
+
+    def test_unresolved_site_is_not_dropped_from_workload_order(self):
+        req = dict(self.vectors["base"]["requirements"], min_scale_out_gbps_per_accel=50)
+        for next_profile in ("hgx-h100-8gpu-400g-roce", "gb300-nvl72-800g"):
+            doc = multi_site(workload_requirements=req)
+            a, b = doc["site_claims"][:2]
+            a["fabric"] = "nope"
+            b["fabric"] = next_profile
+            with self.subTest(next_profile=next_profile):
+                errs = vf.validate_claim(doc, self.profiles)
+                self.assertTrue(errs[0].startswith("fabric_invalid: workload_requirements: site 'site-a':"), errs)
+                self.assertEqual(errs[1:], ["site_claims[0].fabric: profile 'nope' not found"])
+                a["fabric"] = "hgx-h100-8gpu-400g-roce"
+                if next_profile == "gb300-nvl72-800g":
+                    errs = vf.validate_claim(doc, self.profiles)
+                    self.assertTrue(errs[0].startswith("checkpoint_null: workload_requirements: site 'site-b':"), errs)
+                    b["fabric"] = a["fabric"]
+                self.assertEqual(vf.validate_claim(doc, self.profiles), [])
 
     def test_never_raises_on_odd_inputs(self):
         ok = _decode(self.vectors["base"]["fabric"])
