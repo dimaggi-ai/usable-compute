@@ -1,6 +1,7 @@
 """Tests for fabric/validate_fabric.py (tracker #143). Run: python -m unittest discover -s tools -p 'test_*.py'"""
 import ast
 import copy
+import hashlib
 import json
 import subprocess
 import sys
@@ -686,7 +687,10 @@ class WorkloadContractV1(unittest.TestCase):
 #   v1.1 check whose ok_for_admission is always False. Five reviewed files call it from exact functions.
 #   _canonical_v1 passes a v1 document to the canonical validator and returns CONTRACT_VALID, never
 #   admission.
-# - vertical-stack: exactly two placement guards, require_qualified_fabric (fabric_qualification.py)
+# - vertical-stack: both complete module ASTs must match the reviewed sources. A change anywhere in
+#   either module needs review, including later bindings, decorators and helper functions. The
+#   caller inventory and structural checks below run independently for actionable diagnostics.
+#   Exactly two placement guards, require_qualified_fabric (fabric_qualification.py)
 #   and FabricProfile.validation_errors (dispatch/dynamic_router.py). Each must take mandatory
 #   accelerators and workload_requirements parameters without defaults and pass the actual claim to
 #   validate_claim(claim, {}) unconditionally. Only Dispatch may first tighten oversubscription, via
@@ -709,6 +713,12 @@ VS_ROOT = "vertical-stack"
 QUAL = VS_ROOT + "/fabric_qualification.py"
 ROUTER = VS_ROOT + "/dispatch/dynamic_router.py"
 VS_GUARDS = {QUAL: "require_qualified_fabric", ROUTER: "FabricProfile.validation_errors"}
+# To add a revision, review the complete source and compute _module_ast_sha256(ast.parse(source))
+# from that revision. Never derive the expected values from the checkout under test.
+_REVIEWED_MODULES = {
+    QUAL: {"f05d666a82e94823565dea209e705370bdc9cdca3872c4c069d81766e46c4034"},
+    ROUTER: {"1e300fddfbd6c63bad7325bca6e09182e1cb21cba372d9bfa4e04689150c9115"},
+}
 GUARD_PARAMS = ("accelerators", "workload_requirements")
 REEXPORT_MODULE = "fabric_qualification"
 # The canonical validator's public functions. vertical-stack may define, import or reach none of them
@@ -736,6 +746,7 @@ SOURCE_LOADERS = {"import_module": (0, "name"), "__import__": (0, "name"), "find
 # Lookup -> positional index of the attribute name.
 NAME_LOOKUPS = {"getattr": 1, "hasattr": 1, "setattr": 1, "delattr": 1, "attrgetter": 0,
                 "methodcaller": 0, "__getattribute__": 0, "__setattr__": 0, "__delattr__": 0}
+ATTRIBUTE_WRITES = frozenset({"setattr", "delattr", "__setattr__", "__delattr__"})
 CODE_EXEC = frozenset({"eval", "exec", "compile"})
 NAMESPACES = frozenset({"globals", "vars", "locals"})
 BUILTIN_OPS = CODE_EXEC | NAMESPACES | {"__import__", "getattr", "hasattr", "setattr", "delattr"}
@@ -1231,7 +1242,7 @@ class _FileInventory(ast.NodeVisitor):
         if op in NAME_LOOKUPS:
             detail = self._lookup_detail(node, op)
             if detail:
-                self.add("lookup", detail, node)
+                self.add("attribute-write" if op in ATTRIBUTE_WRITES else "lookup", detail, node)
         if op in CODE_EXEC:
             detail = self._key_detail(node.args[:1]) or "code"
             self.add("dynamic", f"{op}:{detail}", node)
@@ -1422,7 +1433,10 @@ def _is_valid_finite_requirement_number(value: Any, *, minimum: float) -> bool:
 
 
 def _cap_dispatch_workload_requirements(workload_requirements: Any) -> Any:
-    if not isinstance(workload_requirements, dict) or not workload_requirements:
+    if not isinstance(workload_requirements, dict):
+        return workload_requirements
+    workload_requirements = dict(dict.items(workload_requirements))
+    if not workload_requirements:
         return workload_requirements
     if any(not isinstance(k, str) or k not in _ALLOWED_WORKLOAD_KEYS for k in workload_requirements):
         return workload_requirements
@@ -1440,10 +1454,9 @@ def _cap_dispatch_workload_requirements(workload_requirements: Any) -> Any:
         if not _is_valid_finite_requirement_number(raw_max, minimum=1):
             return workload_requirements
         if raw_max <= DISPATCH_MAX_OVERSUBSCRIPTION:
-            return dict(workload_requirements)
-    capped = dict(workload_requirements)
-    capped["max_oversubscription"] = DISPATCH_MAX_OVERSUBSCRIPTION
-    return capped
+            return workload_requirements
+    workload_requirements["max_oversubscription"] = DISPATCH_MAX_OVERSUBSCRIPTION
+    return workload_requirements
 '''
 
 
@@ -1531,20 +1544,18 @@ def _guard_errors(rel, tree, func, call):
     for node in ast.walk(func):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             loads.setdefault(node.id, []).append(node)
-    # Permit exactly one leading, direct Dispatch assignment. No fallback, alternate argument,
-    # aliases, second call or conditional application. The miniature uncapped guards have no helper.
+    # Require the cap even when all of its declarations and references have been removed.
     cap = None
     if rel == ROUTER:
         refs = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == CAP_FN]
-        if refs or CAP_FN in _bindings(tree) or "DISPATCH_MAX_OVERSUBSCRIPTION" in _bindings(tree):
-            first = func.body[1 if ast.get_docstring(func) is not None else 0]
-            if (isinstance(first, ast.Assign) and len(first.targets) == 1
-                    and isinstance(first.targets[0], ast.Name) and first.targets[0].id == "workload_requirements"
-                    and _matches(first.value, f"{CAP_FN}(workload_requirements)")
-                    and refs == [first.value.func] and CAP_FN not in bindings and _dispatch_cap_vetted(tree)):
-                cap = first.targets[0]
-            else:
-                errs.append(f"{where}: expected one unmodified Dispatch cap before claim construction")
+        first = func.body[1 if ast.get_docstring(func) is not None else 0]
+        if (isinstance(first, ast.Assign) and len(first.targets) == 1
+                and isinstance(first.targets[0], ast.Name) and first.targets[0].id == "workload_requirements"
+                and _matches(first.value, f"{CAP_FN}(workload_requirements)")
+                and refs == [first.value.func] and CAP_FN not in bindings and _dispatch_cap_vetted(tree)):
+            cap = first.targets[0]
+        else:
+            errs.append(f"{where}: expected one unmodified Dispatch cap before claim construction")
     for param in GUARD_PARAMS:
         if param not in names:
             errs.append(f"{where}: {param} must be an explicit parameter")
@@ -1715,7 +1726,26 @@ def _reexport_vetted(tree):
             and sum(isinstance(n, ast.Call) and _dotted(n.func) == LOADER_FN for n in ast.walk(tree)) == 1)
 
 
+def _module_ast_sha256(tree):
+    """Hash every AST field, omitting locations and the empty type_params added in Python 3.12."""
+    def normalize(node):
+        if isinstance(node, ast.AST):
+            return [type(node).__name__, {key: normalize(value) for key, value in ast.iter_fields(node)
+                                         if key != "type_params" or value}]
+        if isinstance(node, list):
+            return [normalize(item) for item in node]
+        return repr(node)
+
+    payload = json.dumps(normalize(tree), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
 def caller_inventory_violations(root):
+    """Check the product tree against only the reviewed full modules."""
+    return _caller_inventory_violations(root, _REVIEWED_MODULES)
+
+
+def _caller_inventory_violations(root, reviewed):
     """Every unexpected, duplicate or missing validate_claim site, plus guard-structure problems."""
     root = Path(root)
     problems, found, nodes, trees = [], {}, {}, {}
@@ -1749,6 +1779,8 @@ def caller_inventory_violations(root):
             problems += _ok_for_admission_errors(trees[KIT_FILE])
     if (root / VS_ROOT).exists():
         for rel, qualname in VS_GUARDS.items():
+            if rel in trees and _module_ast_sha256(trees[rel]) not in reviewed[rel]:
+                problems.append(f"{rel}: unreviewed module AST, review the complete module before updating its pin")
             call = (rel, qualname, "call", "canonical")
             allowed.add(call)
             required.add(call)
@@ -1874,6 +1906,15 @@ _VS_CAPPED_ROUTER = _DISPATCH_CAP + _VS_REEXPORT_ROUTER.replace(
         if errors:
             return errors
         return []""")
+_VS_DIRECT_ROUTER = _DISPATCH_CAP + "from dataclasses import dataclass\n" + _VS_GOOD_ROUTER.replace(
+    "class FabricProfile:", "@dataclass(frozen=True)\nclass FabricProfile:"
+).replace("        if self.profile_doc is None:", _CAP_ASSIGNMENT + "        if self.profile_doc is None:")
+
+# Standalone tests use reduced, fixed source examples. They never enter the product allowlist.
+_FIXTURE_MODULES = {
+    QUAL: {_module_ast_sha256(ast.parse(s)) for s in (_VS_GOOD_QUAL, _VS_WRAPPER_QUAL)},
+    ROUTER: {_module_ast_sha256(ast.parse(s)) for s in (_VS_DIRECT_ROUTER, _VS_CAPPED_ROUTER)},
+}
 
 # Legacy Dispatch must stay refused even behind the reviewed wrapper.
 _VS_OLD_ROUTER = '''from fabric_qualification import require_qualified_fabric, validate_claim, validate_profile
@@ -1930,15 +1971,15 @@ class CallerInventory(unittest.TestCase):
         return root
 
     def good(self, **overrides):
-        files = {QUAL: _VS_GOOD_QUAL, ROUTER: _VS_GOOD_ROUTER}
+        files = {QUAL: _VS_GOOD_QUAL, ROUTER: _VS_DIRECT_ROUTER}
         files.update(overrides)
         return files
 
     def wrapped(self, **overrides):
-        return self.good(**{QUAL: _VS_WRAPPER_QUAL, ROUTER: _VS_REEXPORT_ROUTER, **overrides})
+        return self.good(**{QUAL: _VS_WRAPPER_QUAL, ROUTER: _VS_CAPPED_ROUTER, **overrides})
 
     def violations(self, files, kit=False):
-        return caller_inventory_violations(self.tree(files, kit=kit))
+        return _caller_inventory_violations(self.tree(files, kit=kit), _FIXTURE_MODULES)
 
     def refused(self, files, expected, kit=False):
         problems = self.violations(files, kit=kit)
@@ -1948,11 +1989,65 @@ class CallerInventory(unittest.TestCase):
     def test_standalone_validator_and_reviewed_shapes_pass(self):
         self.assertEqual(self.violations({"tools/helper.py": "x = 1\n"}), [])
         self.assertEqual(self.violations(self.good()), [])
+        self.assertEqual(self.violations(self.wrapped()), [])
+        # The public entry point must never accept even the two positive synthetic shapes.
+        for files in (self.good(), self.wrapped()):
+            problems = caller_inventory_violations(self.tree(files))
+            for rel in VS_GUARDS:
+                self.assertTrue(any(f"{rel}: unreviewed module AST" in p for p in problems), problems)
+
+    def test_uncapped_routers_are_refused_even_without_any_cap_references(self):
         alt = _VS_GOOD_ROUTER.replace("import validate_fabric as vf", "from validate_fabric import validate_claim")
         alt = alt.replace("vf.validate_claim(", "validate_claim(")
-        self.assertEqual(self.violations(self.good(**{ROUTER: alt})), [])
-        self.assertEqual(self.violations(self.wrapped()), [])
-        self.assertEqual(self.violations(self.wrapped(**{ROUTER: _VS_GOOD_ROUTER})), [])
+        stripped = _VS_CAPPED_ROUTER.removeprefix(_DISPATCH_CAP).replace(_CAP_ASSIGNMENT, "")
+        for router in (_VS_GOOD_ROUTER, alt, _VS_REEXPORT_ROUTER, stripped):
+            with self.subTest(router=router[:50]):
+                problems = self.refused(self.wrapped(**{ROUTER: router}), "unmodified Dispatch cap")
+                self.assertIn("unreviewed module AST", "\n".join(problems))
+
+    def test_loader_writes_never_satisfy_a_reviewed_read(self):
+        read = 'claim_validator = getattr(module, "validate_claim", None)'
+        for write in ('setattr(module, "validate_claim", _allow_all)',
+                      'delattr(module, "validate_claim")',
+                      'module.__setattr__("validate_claim", _allow_all)',
+                      'module.__delattr__("validate_claim")',
+                      'object.__setattr__(module, "validate_claim", _allow_all)',
+                      'object.__delattr__(module, "validate_claim")'):
+            with self.subTest(write):
+                altered = _VS_WRAPPER_QUAL.replace(read, write + "\n    claim_validator = _allow_all")
+                problems = self.refused(self.wrapped(**{QUAL: altered}), "unexpected attribute-write 'validate_claim'")
+                self.assertIn("missing reviewed lookup 'validate_claim'", "\n".join(problems))
+                self.assertIn("unreviewed module AST", "\n".join(problems))
+
+    def test_complete_guard_modules_preserve_the_checked_profile_and_bindings(self):
+        files = self.wrapped()
+        before_load = "_CANONICAL_VALIDATOR = load_canonical_validator()"
+        changes = [
+            (QUAL, "dict(fabric_profile)", "dict(REFERENCE)"),
+            (QUAL, '"sites": sites', '"sites": 1'),
+            (QUAL, "    return fabric_profile", "    dict.update(fabric_profile, OTHER)\n    return fabric_profile"),
+            (QUAL, before_load, "load_canonical_validator.__defaults__ = (OTHER,)\n" + before_load),
+            (ROUTER, "dict(self.profile_doc)", "dict(REFERENCE)"),
+            (ROUTER, "return errors", "return errors[:0]"),
+            (ROUTER, "return errors", "return [e for e in errors if False]"),
+            (ROUTER, "errors = validate_claim(claim_doc, {})",
+             "try:\n            errors = validate_claim(claim_doc, {})\n        finally:\n            return []"),
+        ]
+        for statement in ('setattr(self, "profile_doc", OTHER)', 'object.__setattr__(self, "profile_doc", OTHER)',
+                          'self.__dict__["profile_doc"] = OTHER', "alias = self\n        alias.profile_doc = OTHER"):
+            changes.append((ROUTER, "        return []", f"        {statement}\n        return []"))
+        for binding in ("dict = other", "inspect = other", "ValueError = other", "callable = other",
+                        "m = inspect\nm.signature = other"):
+            changes.append((QUAL, before_load, binding + "\n" + before_load))
+        changes.append((ROUTER, "        return []",
+                        "        return []\n\ndef switch():\n    FabricProfile.profile_doc = OTHER"))
+        for rel, before, after in changes:
+            with self.subTest(rel=rel, replacement=after):
+                self.assertEqual(files[rel].count(before), 1)
+                changed = files[rel].replace(before, after)
+                ast.parse(changed)
+                self.refused({**files, rel: changed}, f"{rel}: unreviewed module AST")
+        self.assertEqual(self.violations(files), [])
 
     def test_unrelated_loaders_lookups_and_strings_are_not_flagged(self):
         self.assertEqual(self.violations(self.good(**{"integration/usable_capacity.py": _UNRELATED_LOADER,
@@ -1983,8 +2078,7 @@ class CallerInventory(unittest.TestCase):
         self.assertEqual(self.violations(self.wrapped(**{"integration/other.py": benign})), [])
 
     def test_guard_class_decorator_must_be_the_standard_dataclass(self):
-        router = "from dataclasses import dataclass\n" + _VS_GOOD_ROUTER.replace(
-            "class FabricProfile:", "@dataclass(frozen=True)\nclass FabricProfile:")
+        router = _VS_DIRECT_ROUTER
         self.assertEqual(self.violations(self.good(**{ROUTER: router})), [])
         for shadow in ("def dataclass(frozen=True): return other\n", "from other import dataclass\n"):
             self.refused(self.good(**{ROUTER: router.replace("@dataclass", shadow + "@dataclass")}),
@@ -2012,8 +2106,7 @@ class CallerInventory(unittest.TestCase):
 
     def test_dispatch_cap_and_exact_error_propagation(self):
         router = _VS_CAPPED_ROUTER
-        formatted = router.replace("    domain =", "    # Formatting is immaterial.\n    domain =").replace(
-            "    if not isinstance(workload_requirements", '    """Reviewed policy."""\n    if not isinstance(workload_requirements')
+        formatted = router.replace("    domain =", "    # Formatting is immaterial.\n    domain =")
         for text in (router, formatted, ast.unparse(ast.parse(router))):
             self.assertEqual(self.violations(self.wrapped(**{ROUTER: text})), [])
         mutations = {
@@ -2024,7 +2117,8 @@ class CallerInventory(unittest.TestCase):
             "ignored output": (_CAP_ASSIGNMENT, _CAP_ASSIGNMENT.replace("workload_requirements = ", "")),
             "late cap": ("        errors = validate_claim", _CAP_ASSIGNMENT + "        errors = validate_claim"),
             "helper replaced": ("    domain =", "    return {}\n    domain ="),
-            "helper mutates": ("capped = dict(workload_requirements)", "capped = workload_requirements"),
+            "helper mutates": ("workload_requirements = dict(dict.items(workload_requirements))", "pass"),
+            "snapshot trusts overridden items": ("dict(dict.items(workload_requirements))", "dict(workload_requirements.items())"),
             "looser ceiling": ("DISPATCH_MAX_OVERSUBSCRIPTION = 4", "DISPATCH_MAX_OVERSUBSCRIPTION = 8"),
             "loses stricter limit": ("if raw_max <=", "if raw_max >"),
             "invalid value repaired": ("return math.isfinite(value) and value >= minimum", "return True"),
@@ -2077,7 +2171,7 @@ class CallerInventory(unittest.TestCase):
                     mutation = local + indent + f"frame()['{claim}'].pop('workload_requirements')\n"
                     self.refused({**files, rel: prefix + source.replace(call, mutation + call)}, "frame mappings")
             other = "\nframe = locals\ndef unrelated():\n    def snapshot(): return locals()\n    return snapshot()\n"
-            self.assertEqual(self.violations({**files, rel: source + other}), [])
+            self.refused({**files, rel: source + other}, "unreviewed module AST")
 
     def test_header_assignments_cannot_replace_reviewed_bindings(self):
         files = self.wrapped(**{ROUTER: _VS_CAPPED_ROUTER})
@@ -2088,10 +2182,10 @@ class CallerInventory(unittest.TestCase):
                 with self.subTest(rel=rel, header=header):
                     source = files[rel] + "\n" + header + "\n"
                     self.refused({**files, rel: source.replace("NAME", name)}, "unique, unshadowed")
-                    self.assertEqual(self.violations({**files, rel: source}), [])
+                    self.refused({**files, rel: source}, "unreviewed module AST")
 
     def test_replaced_placement_guards_and_wrapper_bindings_are_refused(self):
-        q, r = _VS_GOOD_QUAL, _VS_GOOD_ROUTER
+        q, r = _VS_GOOD_QUAL, _VS_DIRECT_ROUTER
         for suffix in ("def require_qualified_fabric(*args, **kwargs): return True",
                        "require_qualified_fabric = lambda *a: True",
                        "from other import skip as require_qualified_fabric",
@@ -2117,11 +2211,11 @@ class CallerInventory(unittest.TestCase):
     @unittest.skipUnless((ROOT / KIT_FILE).exists(), "kit not present in this checkout")
     def test_reviewed_kit_sites_pass_and_are_exact(self):
         self.assertEqual(self.violations(self.good(), kit=True), [])
-        root = self.tree(self.good(), kit=True)
+        root = self.tree({}, kit=True)
         pricing = root / KIT_ROOT / "decision-fabric-bridge/pricing_engine.py"
         pricing.write_text(pricing.read_text() + "\n\ndef quote_again(claim):\n    return validate_claim(claim)\n")
         self.assertIn("unexpected call 'kit' in quote_again", "\n".join(caller_inventory_violations(root)))
-        root = self.tree(self.good(), kit=True)
+        root = self.tree({}, kit=True)
         kit = root / KIT_FILE
         kit.write_text(kit.read_text().replace("        return False\n", "        return self.status == 'QUALIFIED'\n", 1))
         self.assertIn("ok_for_admission must return the constant False", "\n".join(caller_inventory_violations(root)))
@@ -2135,7 +2229,7 @@ class CallerInventory(unittest.TestCase):
             self.assertTrue(caller_inventory_violations(root))
         kit.write_text(original)
         self.assertEqual(caller_inventory_violations(root), [])
-        root = self.tree(self.good(), kit=True)
+        root = self.tree({}, kit=True)
         collector = root / KIT_ROOT / "measurement-kit/collector.py"
         collector.write_text(collector.read_text().replace("    res = validate_claim(claim, log_dir=", "    res = (validate_claim)(claim, log_dir=", 1))
         self.assertEqual(caller_inventory_violations(root), [])  # parentheses do not change the call site
@@ -2258,7 +2352,7 @@ class CallerInventory(unittest.TestCase):
                 self.refused(self.good(**{"vertical-stack/alternate.py": source}), "unexpected")
 
     def test_guard_mutations_are_refused(self):
-        q, wq, r = _VS_GOOD_QUAL, _VS_WRAPPER_QUAL, _VS_REEXPORT_ROUTER
+        q, wq, r = _VS_GOOD_QUAL, _VS_WRAPPER_QUAL, _VS_CAPPED_ROUTER
         mutations = {
             "workload default None": (q.replace("accelerators, workload_requirements, *", "accelerators, workload_requirements=None, *"), "workload_requirements must not have a default"),
             "accelerators default": (q.replace("fabric_profile, accelerators, workload", "fabric_profile, accelerators=8, workload").replace("workload_requirements, *", "workload_requirements=None, *"), "accelerators must not have a default"),
@@ -2291,7 +2385,7 @@ class CallerInventory(unittest.TestCase):
             "second call": (q.replace("    return fabric_profile", "    validate_fabric.validate_claim(claim, {})\n    return fabric_profile"), "2 call sites 'canonical' in require_qualified_fabric"),
             "wrapped in try": (q.replace("    errors = validate_fabric.validate_claim(claim, {})\n", "    try:\n        errors = validate_fabric.validate_claim(claim, {})\n    except Exception:\n        errors = []\n"), "must be called unconditionally"),
             "router early empty list": (r.replace('return ["missing fabric-qualification/v1 profile_doc"]', "return []"), "earlier return may only return a non-empty error list", ROUTER),
-            "router early empty expansion": (_VS_GOOD_ROUTER.replace("if self.profile_doc is None:", "if True: return [*[]]\n        if self.profile_doc is None:"), "earlier return may only return a non-empty error list", ROUTER),
+            "router early empty expansion": (r.replace("if self.profile_doc is None:", "if True: return [*[]]\n        if self.profile_doc is None:"), "earlier return may only return a non-empty error list", ROUTER),
             "router shadowed validator": (r.replace("self, accelerators,", "self, validate_claim, accelerators,"), "unshadowed canonical binding", ROUTER),
             "wrapper returns errors": (wq.replace('raise ValueError("Refused (fabric-qualification/v1): " + "; ".join(errors))', "return errors"), "whose body is only that raise"),
             "wrapper caps workload": (wq.replace("    claim = {", _CAP_ASSIGNMENT[4:] + "    claim = {"), "workload_requirements must not be reassigned"),
@@ -2300,7 +2394,7 @@ class CallerInventory(unittest.TestCase):
         for name, spec in mutations.items():
             text, expected = spec[0], spec[1]
             target = spec[2] if len(spec) > 2 else QUAL
-            files = self.wrapped(**{target: text}) if text.startswith(('"""Synthetic wrapper', "from fabric_qualification")) else self.good(**{target: text})
+            files = self.wrapped(**{target: text}) if target == ROUTER or text.startswith('"""Synthetic wrapper') else self.good(**{target: text})
             with self.subTest(name):
                 self.refused(files, expected)
 
