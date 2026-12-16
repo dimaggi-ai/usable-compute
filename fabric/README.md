@@ -31,6 +31,7 @@ Library callers of `load_profiles(directory)` receive only valid profiles. File 
 
 ## Rules the validator enforces
 
+- **One fabric per profile.** Put `sites`, `single_fabric` and `site_claims` on the claim. These keys are forbidden at the profile root and directly inside `scale_up`, `scale_out` or `storage`, even when the value is `1`, `true`, `null` or an empty list. This applies to standalone, inline and referenced profiles. For multiple sites, set `single_fabric` to `false` on the claim and qualify each site's fabric in `site_claims`.
 - **Profiles.** Every required number needs a non-empty `source` and an ISO `as_of` date. Additional dated entries also need a source. The default cutoff is today in UTC. Use `--as-of YYYY-MM-DD` to choose an earlier date. The CLI refuses future cutoffs.
   - scale-up domain size and bandwidth;
   - scale-out bandwidth per accelerator;

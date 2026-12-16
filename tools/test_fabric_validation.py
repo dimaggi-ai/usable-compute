@@ -27,6 +27,29 @@ def claim(**kw):
 
 
 class Profiles(unittest.TestCase):
+    def test_claim_site_fields_are_reserved_by_presence_only(self):
+        doc = profile()
+        doc["metadata"] = {"sites": 2}
+        doc["scale_out"]["sites_note"] = "separate sites"
+        doc["provenance"]["sites"] = {"source": "scenario", "as_of": "2024-07-31"}
+        self.assertEqual(vf.validate_profile(doc), [])
+        cases = {
+            "sites": (2, 1, None, 10**5000),
+            "single_fabric": (False, True, None),
+            "site_claims": ([], [{"site": "a"}], None),
+        }
+        for section in (None, "scale_up", "scale_out", "storage"):
+            block = doc if section is None else doc[section]
+            for key, values in cases.items():
+                path = f"{section}.{key}" if section else key
+                for i, value in enumerate(values):
+                    with self.subTest(path=path, case=i):
+                        block[key] = value
+                        errors = vf.validate_profile(doc)
+                        self.assertEqual(errors, [f"{path}: belongs on a claim because a profile describes one fabric"])
+                del block[key]
+                self.assertEqual(vf.validate_profile(doc), [])
+
     def test_note_and_domain_names_require_text(self):
         for value in ("", "  ", True, 123, ["x"]):
             doc = profile()
@@ -384,6 +407,39 @@ class FileReads(unittest.TestCase):
         self.assertIs(report["passed"], passed)
         return report["errors"]
 
+    def test_cli_diagnoses_site_fields_in_standalone_inline_and_referenced_profiles(self):
+        doc = json.loads((ROOT / "fabric" / "examples" / "claim-workload-qualified.json").read_text())
+        p = profile(doc["fabric"])
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "profiles"
+            directory.mkdir()
+            source = directory / "fabric.json"
+            inline, named = Path(tmp) / "inline.json", Path(tmp) / "named.json"
+            named.write_text(json.dumps(doc), encoding="utf-8")
+            for section in (None, "scale_out"):
+                with self.subTest(section=section):
+                    block = p if section is None else p[section]
+                    block.update(sites=2, single_fabric=False)
+                    source.write_text(json.dumps(p), encoding="utf-8")
+                    inline.write_text(json.dumps(dict(doc, fabric=p)), encoding="utf-8")
+                    self.assertEqual(vf.load_profiles(directory), {})
+                    # Unselected profiles in the registry do not invalidate unrelated documents.
+                    self.assertEqual(self.run_cli(directory, PROFILES[0], passed=True), {})
+                    errors = self.run_cli(directory, source, inline, named)
+                    self.assertEqual(set(errors), set(map(str, (source, inline, named))))
+                    for path in (source, inline, named):
+                        reasons = errors[str(path)]
+                        if path != source:
+                            self.assertTrue(reasons[0].startswith("fabric_invalid:"), reasons)
+                        for key in ("sites", "single_fabric"):
+                            field = f"{section}.{key}" if section else key
+                            self.assertTrue(any(f"{field}: belongs on a claim" in e for e in reasons), reasons)
+                    del block["sites"], block["single_fabric"]
+                    source.write_text(json.dumps(p), encoding="utf-8")
+                    inline.write_text(json.dumps(dict(doc, fabric=p)), encoding="utf-8")
+                    self.assertEqual(vf.load_profiles(directory), {p["id"]: p})
+                    self.assertEqual(self.run_cli(directory, source, inline, named, passed=True), {})
+
     def test_cli_reports_each_unreadable_file_and_checks_the_rest(self):
         # Deep enough to reach the JSON decoder's recursion limit on CPython 3.11–3.14.
         depth = 250_000
@@ -536,6 +592,26 @@ class WorkloadContractV1(unittest.TestCase):
                 self.assertTrue(errs[0].startswith(reason + ":"), errs)
                 self.assertIn("scale_out.max_accelerators_per_fabric: missing", errs[1])
         self.assertEqual(vf.validate_claim(doc, {p["id"]: p}), [])
+
+    def test_claim_site_fields_cannot_be_hidden_in_a_selected_profile(self):
+        req = dict(self.vectors["base"]["requirements"], min_scale_out_gbps_per_accel=50)
+        p = profile("hgx-h100-8gpu-400g-roce")
+        named = claim(fabric=p["id"], workload_requirements=req)
+        split = multi_site(workload_requirements=req)
+        split["site_claims"][1]["fabric"] = p
+        p["storage"]["site_claims"] = []
+        self.assertEqual(vf.check_workload_requirements(vf.fabric_view(p), req), (False, "fabric_invalid"))
+        for doc, registry in ((named, {p["id"]: p}), (split, self.profiles), (claim(fabric=p), {})):
+            errors = vf.validate_claim(doc, registry)
+            self.assertTrue(errors)
+            if "workload_requirements" in doc:
+                self.assertTrue(errors[0].startswith("fabric_invalid:"), errors)
+            self.assertIn("storage.site_claims:", errors[-1])
+        del p["storage"]["site_claims"]
+        self.assertEqual(vf.check_workload_requirements(vf.fabric_view(p), req), (True, None))
+        self.assertEqual(vf.validate_claim(named, {p["id"]: p}), [])
+        self.assertEqual(vf.validate_claim(split, self.profiles), [])
+        self.assertEqual(vf.validate_claim(claim(fabric=p), {}), [])
 
     def test_no_selected_fabric_gets_only_claim_errors_for_valid_requirements(self):
         req = self.vectors["base"]["requirements"]

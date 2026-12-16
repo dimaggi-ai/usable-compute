@@ -125,10 +125,28 @@ def _source_errors(path, entry):
     return errors
 
 
-def validate_profile(doc):
+def _is_profile(doc):
+    return isinstance(doc, dict) and doc.get("schema") == SCHEMA and doc.get("kind") == "profile"
+
+
+def _profile_site_errors(profile):
+    """Only the claim declares sites. Leave provenance and extension metadata alone."""
     errors = []
-    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA or doc.get("kind") != "profile":
+    for section in (None, "scale_up", "scale_out", "storage"):
+        block = profile if section is None else profile.get(section)
+        if not isinstance(block, dict):
+            continue
+        for key in ("sites", "single_fabric", "site_claims"):
+            if key in block:
+                path = f"{section}.{key}" if section else key
+                errors.append(f"{path}: belongs on a claim because a profile describes one fabric")
+    return errors
+
+
+def validate_profile(doc):
+    if not _is_profile(doc):
         return [f"not a {SCHEMA} profile"]
+    errors = _profile_site_errors(doc)
     if not isinstance(doc.get("id"), str) or not doc["id"].strip():
         errors.append("id: must be a non-empty string")
     prov = doc.get("provenance")
@@ -241,15 +259,18 @@ def fabric_view(profile):
     """The four fabric values a workload check reads, copied raw from a profile.
 
     No conversion and no default: a value missing from the profile is absent here,
-    which check_workload_requirements refuses as fabric_invalid.
+    which check_workload_requirements refuses as fabric_invalid. A profile with
+    claim-only site fields has no single-fabric view.
     """
+    if not isinstance(profile, dict) or _profile_site_errors(profile):
+        return {}
     out = {}
     for key, (section, field) in zip(FABRIC_KEYS, (
             ("scale_up", "domain_size"),
             ("scale_out", "bandwidth_gbps_per_accelerator"),
             ("scale_out", "oversubscription"),
             ("storage", "checkpoint_bandwidth_gbps_per_accelerator"))):
-        block = profile.get(section) if isinstance(profile, dict) else None
+        block = profile.get(section)
         if isinstance(block, dict) and field in block:
             out[key] = block[field]
     return out
@@ -495,7 +516,16 @@ def _load_profiles(directory, report):
         except OSError as exc:
             report[str(directory)] = [f"unreadable: {str(exc)[:240]}"]
             return {}
-    return {doc["id"]: doc for _, doc in _read_files(paths, report) if not validate_profile(doc)}
+    profiles = {}
+    for _, doc in _read_files(paths, report):
+        if not validate_profile(doc):
+            profiles[doc["id"]] = doc
+        elif (report is not None and _is_profile(doc) and isinstance(doc.get("id"), str)
+              and _profile_site_errors(doc)):
+            # CLI only: let _resolve_fabric report the offending fields if selected.
+            # Never displace a valid entry or return an invalid one to load_profiles callers.
+            profiles.setdefault(doc["id"], doc)
+    return profiles
 
 
 def load_profiles(directory):
