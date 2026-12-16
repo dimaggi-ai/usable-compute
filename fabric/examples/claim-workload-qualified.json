@@ -1,0 +1,6 @@
+{"schema": "fabric-qualification/v1", "kind": "claim", "accelerators": 4096,
+ "useful_capacity": {"value": 2111570, "unit": "usable GPU-hours per 720 h (scheduler-vs-more-gpus typical-composite preset)",
+                     "measure": "useful_accelerator_hours", "horizon_hours": 720},
+ "fabric": "hgx-h100-8gpu-400g-roce", "sites": 1, "single_fabric": true, "evidence_class": "scenario",
+ "workload_requirements": {"min_scale_up_domain": 8, "min_scale_out_gbps_per_accel": 50, "min_checkpoint_gbps_per_accel": 0.5},
+ "note": "Requirements are ASSUMPTION values for a TP=8 training job: an 8-GPU NVLink domain (tensor parallel 8), 50 Gbps per GPU of scale-out after oversubscription (400 / 7 = 57.1 on this profile) and 0.5 Gbps per GPU of checkpoint write. The same requirements on gb300-nvl72-800g or vera-rubin-nvl72-1600g are refused with checkpoint_null."}
