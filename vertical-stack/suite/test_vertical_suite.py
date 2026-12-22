@@ -22,19 +22,11 @@ for p in (
     str(_VS_ROOT),
     str(_VS_ROOT / "reserve"),
     str(_VS_ROOT / "dispatch"),
-    str(_VS_ROOT / "fabricops"),
 ):
     if p not in sys.path:
         sys.path.insert(0, p)
 
 import fabric_qualification  # noqa: E402
-from agentic_net_loop import (  # noqa: E402
-    ActuatorResult,
-    AgenticNetLoop,
-    IncidentType,
-    IndependentObservation,
-    NetworkIncident,
-)
 from build_vertical_dashboard import build_vertical_dashboard  # noqa: E402
 from dynamic_router import CoherentPod, FabricProfile, FabricStatus, PodRole  # noqa: E402
 from fabric_qualification import (  # noqa: E402
@@ -237,34 +229,6 @@ const document = {
             ),
         )
         self.assertEqual(future_pod.effective_fabric_status(), FabricStatus.REFUSED)
-
-        loop = AgenticNetLoop(
-            actuator=lambda act: ActuatorResult(ok=True, detail="ok"),
-            rollback_actuator=lambda act: ActuatorResult(ok=True, detail="rb"),
-            independent_observer=lambda inc, act: IndependentObservation(
-                telemetry_quality="HEALTHY",
-                post_goodput_ratio=0.90,
-                post_p99_latency_us=15.0,
-                packet_drop_rate=0.0,
-            ),
-        )
-        with self.assertRaises(ValueError):
-            loop.handle_incident(
-                NetworkIncident(
-                    incident_id="inc-future-date",
-                    incident_type=IncidentType.ROCE_PFC_STORM.value,
-                    cluster_id="coherent-roce-pod-01",
-                    single_coherent_fabric=True,
-                    scale_out_fabric="roce_v2_dcqcn",
-                    telemetry_quality="HEALTHY",
-                    baseline_goodput_ratio=0.90,
-                    observed_goodput_ratio=0.60,
-                    baseline_p99_latency_us=15.0,
-                    observed_p99_latency_us=100.0,
-                    fabric_profile=future_prof,
-                    sites=1,
-                )
-            )
 
     def test_13_f4_reference_date_boundary_and_strict_iso(self) -> None:
         """Regression 13-F4: reference_date boundary, MODULE override, and strict YYYY-MM-DD."""

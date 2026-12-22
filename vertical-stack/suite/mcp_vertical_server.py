@@ -16,7 +16,7 @@ from dataclasses import asdict, is_dataclass
 from typing import Any
 
 VS_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for sub in ("", "reserve", "dispatch", "fabricops"):
+for sub in ("", "reserve", "dispatch"):
     p = os.path.join(VS_ROOT, sub) if sub else VS_ROOT
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -160,7 +160,7 @@ def handle_rpc(req: dict[str, Any]) -> dict[str, Any]:
                 catalog = {
                     "evidence_class": "SIMULATED",
                     "fabric_qualification_schema": "fabric-qualification/v1",
-                    "components": ["reserve", "fabricops", "dispatch"],
+                    "components": ["reserve", "dispatch"],
                     "delegated": {
                         "token_factory_tpm": "the Token Factory engine (separate, internal)",
                     },

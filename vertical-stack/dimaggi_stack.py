@@ -14,7 +14,7 @@ import sys
 from dataclasses import asdict, is_dataclass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for sub in ("", "reserve", "fabricops", "dispatch", "suite"):
+for sub in ("", "reserve", "dispatch", "suite"):
     p = os.path.join(HERE, sub) if sub else HERE
     if p not in sys.path:
         sys.path.insert(0, p)
