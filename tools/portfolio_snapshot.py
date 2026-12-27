@@ -87,7 +87,7 @@ def snapshot(org="dimaggi-ai", portfolio="ai-infrastructure", api=github):
             raise ValueError("The requested portfolio must be declared in a multi-select schema.")
         organization = api(f"orgs/{org}")
         private_count = organization.get("total_private_repos")
-        if not isinstance(private_count, int):
+        if isinstance(private_count, bool) or not isinstance(private_count, int):
             raise ValueError("Cannot verify organization-wide coverage: private repository count unavailable.")
         repos = api(f"orgs/{org}/repos?type=all&per_page=100", paginate=True)
         expected_count = organization["public_repos"] + private_count
@@ -170,7 +170,7 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x") as handle:
         output.chmod(0o600)
-        json.dump(manifest, handle, indent=2)
+        json.dump(manifest, handle, indent=2, allow_nan=False)
         handle.write("\n")
     print(f"{manifest['status'].upper()}: {output}")
     for repo in manifest["repositories"]:
